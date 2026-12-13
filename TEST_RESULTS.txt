@@ -1,0 +1,65 @@
+1. Chip accounting
+chip test: 300000 random pots, 0 mismatches
+   {"players":6}  tree chip check: 65519 nodes, 0 bad
+   {"players":6,"limpMode":2,"anteType":2,"ante":1}  tree chip check: 208325 nodes, 0 bad
+   {"players":6,"straddle":1}  tree chip check: 20655 nodes, 0 bad
+   {"players":9,"coldCallMask":192,"maxCallers":2,"anteType":1,"ante":0.1}  tree chip check: 53221 nodes, 0 bad
+   {"players":4,"stacks":[23,100,7.5,41],"anteType":3,"ante":1,"limpMode":2}  tree chip check: 958 nodes, 0 bad
+   {"players":2}  tree chip check: 28 nodes, 0 bad
+2. Hand strength tables and squid value table
+table test: largest error on 60 random turns 0.0020, on 12 random flops 0.0027 (one stored step is 0.0039)
+squid test: 40 random tables; largest gap between the value table and simulation 0.024 of one squid; payments add to zero within 0.00000
+3. Heads-up push/fold, 10 bb, against the reference solver
+evaluator check: 300000 pairs of 7-card hands, 0 disagreements with the slow evaluator
+reference: stack 10.0 bb, ante 0.00: jam 58.1%, call 37.3%
+jam: solver 58.2%  reference 58.1%  hands different 0.3%
+call: solver 37.3%  reference 37.3%  hands different 0.1%
+4. The same with a 0.25 bb ante from each player
+reference: stack 9.8 bb, ante 0.25: jam 65.7%, call 46.9%
+jam: solver 65.8%  reference 65.7%  hands different 0.3%
+call: solver 47.2%  reference 46.9%  hands different 0.4%
+5. Three players, stacks 15 / 8 / 12, big blind ante, side pots, against the second solver
+line     seat  reference                      solver                         hands differ
+(start)  0     F 56.8 A 43.2                  F 56.9 A 43.1                    2.9%
+A        1     F 67.7 C 32.3                  F 67.6 C 32.4                    1.8%
+F        1     F 25.8 A 74.2                  F 25.8 A 74.2                    1.9%
+AC       2     F 73.7 C 26.3                  F 75.8 C 24.2                    3.5%
+AF       2     F 66.4 C 33.6                  F 66.4 C 33.6                    2.1%
+FA       2     F 40.9 C 59.1                  F 40.7 C 59.3                    1.6%
+largest difference in any spot: 3.5% of hands
+6. The same game with a 3 bb squid penalty (SB already has one)
+line     seat  reference                      solver                         hands differ
+(start)  0     F 18.0 A 82.0                  F 17.8 A 82.2                    0.8%
+A        1     F 49.6 C 50.4                  F 49.5 C 50.5                    1.7%
+F        1     F 35.2 A 64.8                  F 36.2 A 63.8                    2.4%
+AC       2     F 25.9 C 74.1                  F 25.9 C 74.1                    2.7%
+AF       2     F  2.0 C 98.0                  F  0.9 C 99.1                    1.2%
+FA       2     F 14.6 C 85.4                  F 14.4 C 85.6                    2.6%
+largest difference in any spot: 2.7% of hands
+7. Stop and resume
+   after first run: 60227 deals, 6 s; after resume: 120379 deals, 13 s
+   resume message lines: 1
+8. Six-max 100 bb against the Monker 2.5x pack (4577000 hands dealt, Standard detail)
+   run: RR         CO   range 100.0% :  fold 0.0  97.0%  raise 20.0 
+line      seat    freq  Monker                             this solver                        hands differ
+(open)    UTG  100.00%  F 82.4 R 17.6                      F 82.4 R 17.6                        3.1%
+F         HJ    82.36%  F 78.5 R 21.5                      F 78.7 R 21.3                        2.6%
+R         HJ    17.64%  F 92.2 R  7.8                      F 91.6 R  8.4                        2.8%
+FF        CO    64.66%  F 72.2 R 27.8                      F 71.7 R 28.3                        2.8%
+FFF       BTN   46.66%  F 58.5 R 41.5                      F 56.7 R 43.3                        3.3%
+RFF       BTN   14.92%  F 86.2 C  6.6 R  7.2               F 86.0 C  7.0 R  7.0                 5.9%
+FFFF      SB    27.27%  F 57.3 R 42.7                      F 56.6 R 43.4                        4.2%
+FFFR      SB    19.38%  F 84.7 R 15.3                      F 85.8 R 14.2                        2.8%
+FFFFR     BB    11.65%  F 41.4 C 39.6 R 19.0               F 43.0 C 36.3 R 20.6                12.3%
+FFFRF     BB    16.42%  F 55.9 C 29.4 R 14.7               F 53.0 C 33.4 R 13.6                10.3%
+FFRFF     BB    13.42%  F 66.4 C 23.4 R 10.1               F 66.1 C 24.5 R  9.4                 7.0%
+RFFFF     BB    11.90%  F 72.6 C 21.1 R  6.3               F 74.4 C 20.1 R  5.5                 6.3%
+FFFRFR    BTN    2.42%  F 51.9 C 34.4 R 11.2               F 56.2 C 32.8 R 11.0                12.5%
+RFFFFR    UTG    0.74%  F 48.8 C 32.2 R 10.9               F 53.9 C 36.4 R  9.8                16.0%
+471 spots compared. Weighted by how often each spot comes up: action frequencies differ by 1.0 points on average; 4.4% of hands are played differently.
+9. Antes widen ranges: the same game with a 1 bb big blind ante, and with a 0.25 bb ante from everyone (2288500 hands each)
+plays first in (%)       UTG     HJ     CO    BTN     SB
+no ante                 17.6   21.3   28.3   43.3   43.4
+BB ante 1bb             21.8   26.2   35.6   51.3   53.3
+0.25bb ante each        23.4   29.3   38.0   54.7   57.1
+done

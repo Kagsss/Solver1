@@ -1,0 +1,127 @@
+PREFLOP SOLVER - desktop app (v1)
+=================================
+
+A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
+side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
+ranges for every seat, and shows them as 13x13 charts with the EV of each
+action.
+
+Start it
+--------
+1. Unzip to a normal folder (for example Documents\PreflopSolver).
+2. Double-click PreflopSolver.exe.
+   A black window opens and your browser opens the solver.
+   If the browser does not open by itself, type the address shown in the
+   black window (http://localhost:8778/) into Chrome or Edge.
+3. Keep the black window open while a solve runs. Close it to quit.
+
+If Windows shows "Windows protected your PC", choose More info, then
+Run anyway. If the program closes at once with an "illegal instruction"
+error, use PreflopSolver_oldcpu.exe.
+
+Your first solve
+----------------
+1. On the Setup tab pick a game at the top: 6-max cash, 6-max with ante,
+   6-max straddle, Heads-up, 9-max, or Push or fold.
+2. Change anything you want (stack, ante, rake, limps). You can leave the
+   rest alone.
+3. Pick how long to run and press Solve.
+   The very first solve spends about a minute building hand strength tables.
+   They are saved next to the program (preflop_tables.bin) and reused.
+4. The Solve tab shows progress. You can open the Results tab while it runs;
+   the charts refresh by themselves and get better the longer it runs.
+
+Leaving it overnight
+--------------------
+1. Setup tab: pick the game, choose "Run for: 8 hours" (or "Until I stop it").
+2. Press Solve and leave the black window open. You can close the browser.
+3. In Windows, stop the laptop from sleeping: Settings > System > Power >
+   Screen and sleep > "When plugged in, put my device to sleep after: Never".
+   Keep it plugged in.
+4. The solve saves itself every 10 minutes and when it finishes. In the
+   morning open http://localhost:8778/ again, or start the program and open
+   the solve from the Saved tab.
+
+Reading the results
+-------------------
+- The row of boxes at the top is the table. The seat with the yellow border
+  acts next.
+- The big coloured buttons are that seat's choices, with how often each is
+  taken. Click one to follow that line. Click any step in the line above to
+  go back to it.
+- The chart shows every hand. Colours are the same as the buttons: blue fold,
+  green call or limp, red raise, dark red all-in. A bar that is only part
+  height means only part of that hand is still in the range at this point.
+- Point at a hand to see how often it takes each action and the EV of each
+  action in big blinds. EV counts from the start of the hand, so a blind
+  that folds shows its lost blind (the big blind folding is -1).
+- "EV" above the chart writes the best EV in each square.
+- "Copy range" next to an action copies that range as text (AA,AKs:0.53,...)
+  so you can paste it into the postflop solver, Pio or GTO+.
+
+Setup options
+-------------
+Ante            None / every player pays / the big blind pays / the button
+                pays. The size is in big blinds.
+Straddle        The first seat posts 2 bb and acts last before the flop.
+Different stack for each seat
+                Open it to type a stack per seat. Short all-ins and side pots
+                are handled exactly.
+Rake            Percent of the pot with a cap in big blinds. "No rake if no
+                flop" is the usual cash rule.
+Limps           Off / small blind only / everyone.
+Who can call a raise
+                "Everyone", or "Button and blinds" (the tree most preflop
+                packs use; much smaller and faster).
+Most callers of one raise
+                Caps how many seats may call the same raise. Lower = smaller
+                tree. The big blind can always call.
+Raise sizes     Open, 3-bet and 4-bet sizes. They start at the sizes of your
+                Monker 2.5x pack.
+Detail after the flop
+                How finely hands are grouped when the solver plays the rest
+                of the hand. Quick is fastest. Detailed needs a longer run.
+Cores, memory   Defaults use all cores and 60% of memory.
+
+The line under the Solve button says how big the tree is. If it says the tree
+is too big, lower "Most callers of one raise", pick "Button and blinds", or
+turn limps off.
+
+How long to run
+---------------
+Each hand dealt improves every seat. On a 2-core test machine a 6-max tree
+like the Monker pack reached stable ranges in about 10 minutes (4.5 million
+hands). Your laptop has about ten times the cores. As a guide:
+  6-max, Button and blinds can call      10 to 20 minutes
+  6-max, everyone can call               1 to 2 hours
+  6-max with limps for everyone, 9-max   overnight
+"Left to gain" on the Solve tab is what one seat could still win by changing
+single decisions, in big blinds per 100 hands. It falls as the solve runs.
+Under about 0.3 the charts have stopped moving much.
+
+What it is and is not
+---------------------
+- Preflop: every decision is solved for all 169 starting hands.
+- After the flop the solver plays the hand out with a simplified model: hands
+  are sorted into strength groups, and each seat can check, bet, call, raise
+  or fold on every street. This is the same kind of shortcut MonkerSolver
+  uses. It is there to put a fair value on seeing a flop. The app shows
+  preflop ranges only; use the postflop solver for flop, turn and river.
+- Three or more players: nobody can compute a true exploitability number for
+  multiway pots. "Left to gain" is the honest substitute.
+- See ACCURACY.txt for how it compares with your Monker pack and with
+  independent checks.
+
+Squid and stand-up games (groundwork only)
+------------------------------------------
+The engine can already add a payment that depends on who wins the pot, which
+is what squid and stand-up games need. It is not in the app screens yet. See
+ACCURACY.txt, "Squid".
+
+Files
+-----
+PreflopSolver.exe          the app
+PreflopSolver_oldcpu.exe   the same for older processors
+solves\                    your saved solves (made on first run)
+preflop_tables.bin         hand strength tables (made on first run, about 65 MB)
+source\                    all the code, tests and tools

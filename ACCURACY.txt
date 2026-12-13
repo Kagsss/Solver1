@@ -1,0 +1,122 @@
+PREFLOP SOLVER v1 - what was checked, and how close it is
+==========================================================
+
+Everything below was run on a 2-core Linux machine with the same code that is
+in the Windows program. The Windows program itself was built but could not be
+run there. The full output of the last run is in source\TEST_RESULTS.txt and
+you can repeat it with source\tools\runtests.sh.
+
+1. Chips
+--------
+- 300,000 random pots (2 to 9 players, antes, folded money, all-ins of every
+  size, ties, rake with a cap) were paid out two ways: by the engine, and by a
+  separate chip-by-chip count. 0 mismatches. Every chip is accounted for.
+- Every line of six different trees (6-max, limps with a big blind ante,
+  straddle, 9-max with antes, four uneven stacks with a button ante,
+  heads-up) keeps stacks + bets + antes equal to the starting stacks.
+- Short all-ins follow the real rule: an all-in for less than a full raise
+  does not reopen the betting for players who already acted.
+
+2. Push/fold games with known answers
+-------------------------------------
+Heads-up, 10 bb, no ante (the published answer is jam 58.3%, call 37.4%):
+    reference solver   jam 58.1%   call 37.3%
+    this solver        jam 58.2%   call 37.4%     0.3% of hands differ
+Heads-up, 10 bb, 0.25 bb ante each:
+    reference solver   jam 65.7%   call 46.9%
+    this solver        jam 65.8%   call 47.2%     0.4% of hands differ
+Three players, stacks 15 / 8 / 12, 1 bb big blind ante, side pots, against a
+second solver written separately with a different method:
+    all six decision points agree; the largest gap is 3.5% of hands.
+The 7-card hand evaluator agrees with a slow, simple one on 300,000 pairs of
+hands.
+
+3. Six-max 100 bb against your Monker 2.5x pack
+-----------------------------------------------
+Same sizes, same rake (5%, 0.6 bb cap), a tree like the pack's (only the
+button and the big blind call opens). 4.6 million hands dealt, about 10
+minutes on 2 cores, Standard detail.
+
+First in:            UTG     HJ      CO      BTN     SB
+    Monker           17.6    21.5    27.8    41.5    42.7
+    this solver      17.6    21.3    28.3    43.3    43.4
+
+Big blind facing an open (fold / call / 3-bet):
+    vs UTG    Monker 72.6 / 21.1 / 6.3      this solver 74.4 / 20.1 / 5.5
+    vs CO     Monker 66.4 / 23.4 / 10.1     this solver 66.1 / 24.5 / 9.4
+    vs BTN    Monker 55.9 / 29.4 / 14.7     this solver 53.0 / 33.4 / 13.6
+    vs SB     Monker 41.4 / 39.6 / 19.0     this solver 43.0 / 36.3 / 20.6
+
+Across all 471 spots the two trees share, weighted by how often each spot
+comes up: action frequencies differ by 1.0 point on average, and 4.4% of
+hands are played differently.
+
+How to read the 4.4%:
+- Two runs of this solver against each other differ on 1.4% to 2.1% of
+  hands. Those are hands that are nearly break-even, where either play is
+  fine. So roughly 2 to 3 points of the 4.4 are real differences from Monker.
+- EVs line up as well. Examples (big blinds): UTG opening AA 9.9 in Monker,
+  9.8 here; KK 5.35 and 5.25; BB 3-betting AA vs UTG 12.3 and 12.2.
+- Where it differs most: the opener facing a 3-bet folds about 5 points more
+  than Monker (54 to 56% against 49 to 52%), and a few suited wheel aces and
+  low suited connectors at the bottom of the UTG range are opened less often
+  than in the pack while hands like K6s and K7s are opened more.
+- Monker is itself an approximation of the same kind, so the pack is a good
+  yardstick but not the exact truth.
+
+One thing that was fixed along the way: the first version sorted hands after
+the flop by strength against a random hand only. That undervalued suited
+connectors and small pairs and overvalued hands like KTo and QTo (6.7% of
+hands differed). Sorting by strength against a strong range as well fixed
+most of it. A longer run, finer groups, or a second bet size did not help,
+so those are not the thing to reach for if you see a range you doubt.
+
+4. Antes
+--------
+Antes are in the pot before the cards, are won by the main-pot winner, and
+never count toward calling a bet. The push/fold checks above cover them with
+exact answers. With a flop to play there is no outside answer to check
+against, so the check is that ranges move the right way and by a sensible
+amount (first-in %, same tree as section 3):
+
+                         UTG     HJ      CO      BTN     SB
+    no ante              17.6    21.3    28.3    43.3    43.4
+    BB pays 1 bb         21.8    26.2    35.6    51.3    53.3
+    0.25 bb from each    23.4    29.3    38.0    54.7    57.1
+
+5. Stop and resume
+------------------
+A solve stopped at 60,227 hands and resumed carried on to 120,379. The app's
+Stop, Keep solving, Saved and Open buttons were driven in a real browser
+(headless Chrome) with no page errors.
+
+6. Squid / stand-up (experimental)
+----------------------------------
+What is built: a payment that depends on who wins the pot, and a value table
+for the plain game (win a pot and you are safe; the last seat pays the
+penalty to every other player).
+- The value table matches a simulation of 200,000 random games per state on
+  40 random tables, and its payments always add to zero.
+- In the three-player push/fold game above with a 3 bb penalty, all six
+  decision points agree with the second solver (largest gap 2.7% of hands).
+  The button jams 82% there, against 43% without the squid.
+What is not built yet:
+- The value table assumes every later pot is equally likely to go to any
+  seat. The better version uses the solver's own results for who wins pots,
+  solved from the last state backward.
+- Progressive rules (players collecting several squids, penalty per squid).
+  I need your exact rules for this: what ends a round, and what the loser
+  pays.
+- A split pot shares the squid credit between the winners.
+- No flop-game squid solve has been checked against anything outside.
+
+7. Not checked
+--------------
+- The Windows program has not been run. It is the same code, built with the
+  same tool chain as your desktop postflop solver.
+- Nothing was run on more than 2 cores. Expect roughly ten times the speed
+  on your laptop, but I have no measurement.
+- Full-size trees (everyone can call, limps for everyone, 9-max) were only
+  run for a minute or two here to see that they start, save and reopen.
+  Their ranges have not been compared with anything.
+- Straddle games: the tree and chips are checked, no ranges were compared.

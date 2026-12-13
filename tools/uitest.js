@@ -1,0 +1,23 @@
+const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+(async () => {
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const p = await b.newPage({ viewport: { width: 1280, height: 900 } }); const errs = [];
+  p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => { if (m.type() == 'error') errs.push('console ' + m.text()); });
+  await p.goto('http://localhost:8790/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(600);
+  await p.screenshot({ path: process.argv[2] + '/ui_setup.png', fullPage: true });
+  console.log('est:', await p.textContent('#est'));
+  await p.click('#presets .chip:nth-child(4)'); await p.waitForTimeout(500); console.log('hu est:', await p.textContent('#est'));
+  await p.fill('#threads', '1'); await p.dispatchEvent('#threads', 'change'); await p.click('#runFor .chip:nth-child(1)');
+  await p.click('#go'); await p.waitForTimeout(25000);
+  await p.screenshot({ path: process.argv[2] + '/ui_solve.png', fullPage: true }); console.log('solve msg:', await p.textContent('#solveMsg'));
+  await p.click('#viewBtn'); await p.waitForTimeout(800); await p.hover('.cell[data-n="A5s"]'); await p.waitForTimeout(200);
+  await p.screenshot({ path: process.argv[2] + '/ui_res.png', fullPage: true }); console.log('sum:', await p.textContent('#sumTitle'), '|', await p.textContent('#hand'));
+  await p.click('#acts .act:last-child'); await p.waitForTimeout(600); console.log('after raise:', await p.textContent('#sumTitle'), '| crumbs:', await p.textContent('#crumbs'));
+  await p.click('#acts .act:nth-child(2)'); await p.waitForTimeout(600); console.log('terminal:', await p.textContent('#term'));
+  await p.screenshot({ path: process.argv[2] + '/ui_term.png', fullPage: true });
+  await p.click('.tab[data-tab="solve"]'); await p.click('#stopBtn'); await p.waitForTimeout(2500); console.log('stopped:', await p.textContent('#solveMsg'));
+  await p.click('.tab[data-tab="lib"]'); await p.waitForTimeout(600); console.log('lib:', await p.textContent('#libList'));
+  await p.screenshot({ path: process.argv[2] + '/ui_lib.png', fullPage: true });
+  await p.click('#libList [data-open]'); await p.waitForTimeout(1500); console.log('reopened:', await p.textContent('#sumTitle'));
+  console.log('errors:', JSON.stringify(errs)); await b.close();
+})();
