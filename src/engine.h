@@ -76,13 +76,7 @@ static void initCards() {
         else FLUSHV[m] = 0;
     }
 }
-// strength of the best five of the given cards (5 to 7 cards); higher is better
-static inline u32 evalCards(const int* c, int n) {
-    int sm[4] = {0, 0, 0, 0}; u8 cnt[13] = {0};
-    for (int i = 0; i < n; i++) { int r = c[i] >> 2; sm[c[i] & 3] |= 1 << r; cnt[r]++; }
-    for (int s = 0; s < 4; s++) if (__builtin_popcount(sm[s]) >= 5) return FLUSHV[sm[s]];
-    int um = sm[0] | sm[1] | sm[2] | sm[3], q = 0, t = 0, p = 0;
-    for (int r = 0; r < 13; r++) { if (cnt[r] == 4) q |= 1 << r; else if (cnt[r] == 3) t |= 1 << r; else if (cnt[r] == 2) p |= 1 << r; }
+static inline u32 finishEval(int um, int q, int t, int p) {
     if (q) { int qr = msb(q); int k = msb(um & ~(1 << qr)); return (7u << 26) | (qr << 4) | k; }
     if (t) { int tr = msb(t); int rest = (t & ~(1 << tr)) | p; if (rest) return (6u << 26) | (tr << 4) | msb(rest); }
     if (STRT[um]) return (4u << 26) | (u32)(STRT[um] - 1);
@@ -91,6 +85,45 @@ static inline u32 evalCards(const int* c, int n) {
         if (p2) { int lo = msb(p2); int k = msb(um & ~(1 << hi) & ~(1 << lo)); return (2u << 26) | (hi << 8) | (lo << 4) | k; }
         int k = um & ~(1 << hi); while (__builtin_popcount(k) > 3) k &= k - 1; return (1u << 26) | (hi << 13) | k; }
     int k = um; while (__builtin_popcount(k) > 5) k &= k - 1; return (u32)k;
+}
+// strength of the best five of the given cards (5 to 7 cards); higher is better
+static inline u32 evalCards(const int* c, int n) {
+    int sm[4] = {0, 0, 0, 0}; u8 cnt[13] = {0};
+    for (int i = 0; i < n; i++) { int r = c[i] >> 2; sm[c[i] & 3] |= 1 << r; cnt[r]++; }
+    for (int s = 0; s < 4; s++) if (__builtin_popcount(sm[s]) >= 5) return FLUSHV[sm[s]];
+    int um = sm[0] | sm[1] | sm[2] | sm[3], q = 0, t = 0, p = 0;
+    for (int r = 0; r < 13; r++) { if (cnt[r] == 4) q |= 1 << r; else if (cnt[r] == 3) t |= 1 << r; else if (cnt[r] == 2) p |= 1 << r; }
+    return finishEval(um, q, t, p);
+}
+// The board half of a 7-card evaluation, computed once and reused for every hole-card pair.
+struct BoardEval {
+    int sm[4] = {0, 0, 0, 0}; u8 cnt[13] = {0}; int um = 0, q = 0, t = 0, p = 0, flushSuit = -1;
+    explicit BoardEval(const int* board) {
+        for (int i = 0; i < 5; i++) { int r = board[i] >> 2; sm[board[i] & 3] |= 1 << r; cnt[r]++; um |= 1 << r; }
+        for (int s = 0; s < 4; s++) if (__builtin_popcount(sm[s]) == 5) flushSuit = s;
+        for (int r = 0; r < 13; r++) { if (cnt[r] == 4) q |= 1 << r; else if (cnt[r] == 3) t |= 1 << r; else if (cnt[r] == 2) p |= 1 << r; }
+    }
+};
+static inline u32 evalBoardPlus(const BoardEval& B, int a, int b) {
+    if (B.flushSuit >= 0) {
+        int mask = B.sm[B.flushSuit];
+        if ((a & 3) == B.flushSuit) mask |= 1 << (a >> 2);
+        if ((b & 3) == B.flushSuit) mask |= 1 << (b >> 2);
+        return FLUSHV[mask];
+    }
+    int sa = a & 3, sb = b & 3, ra = a >> 2, rb = b >> 2;
+    int maskA = B.sm[sa] | (1 << ra); if (sb == sa) maskA |= 1 << rb;
+    if (__builtin_popcount(maskA) >= 5) return FLUSHV[maskA];
+    if (sb != sa) { int maskB = B.sm[sb] | (1 << rb); if (__builtin_popcount(maskB) >= 5) return FLUSHV[maskB]; }
+
+    int q = B.q, t = B.t, p = B.p;
+    auto updateRank = [&](int r, int add) {
+        int old = B.cnt[r], now = old + add, bit = 1 << r;
+        if (old == 2) p &= ~bit; else if (old == 3) t &= ~bit; else if (old == 4) q &= ~bit;
+        if (now == 2) p |= bit; else if (now == 3) t |= bit; else if (now == 4) q |= bit;
+    };
+    if (ra == rb) updateRank(ra, 2); else { updateRank(ra, 1); updateRank(rb, 1); }
+    return finishEval(B.um | (1 << ra) | (1 << rb), q, t, p);
 }
 
 struct Rng { u64 s[4];
@@ -114,41 +147,87 @@ static void initStrong() {
 // ================================================================ hand strength on a finished board
 // hs[h] = chance that hand h beats one random other hand on this 5-card board (ties count half); rk[h] = strength.
 // Hands that use a board card get rk = 0 and hs = -1.
-static void riverStrength(const int* board, u32* rk, float* hs, float* hs2 = nullptr) {
+static void riverStrength(const int* board, u32* rk, float* hs, float* hs2 = nullptr, int* validHands = nullptr, int* validCount = nullptr) {
     bool used[52] = {false}; for (int i = 0; i < 5; i++) used[board[i]] = true;
-    static thread_local vector<pair<u32, int>> v; v.clear();
-    int c[7]; for (int i = 0; i < 5; i++) c[i] = board[i];
-    for (int h = 0; h < NH; h++) { if (used[H1[h]] || used[H2[h]]) { rk[h] = 0; if (hs) hs[h] = -1; continue; } c[5] = H1[h]; c[6] = H2[h]; rk[h] = evalCards(c, 7); v.push_back({rk[h], h}); }
+    memset(rk, 0, sizeof(u32) * NH);
+    if (hs) for (int h = 0; h < NH; h++) hs[h] = -1;
+    if (hs2) for (int h = 0; h < NH; h++) hs2[h] = -1;
+
+    int rest[47], nr = 0;
+    for (int c = 0; c < 52; c++) if (!used[c]) rest[nr++] = c;
+
+    // Pack (rank, hand) into one word and radix-sort by rank. This is the hot path of every
+    // solve iteration, so it avoids std::sort's comparisons and pair moves.
+    u64 v[1081]; int n = 0;
+    float totW = 0, cardW[52] = {0};
+    BoardEval boardEval(board);
+    for (int i = 0; i < nr; i++) for (int j = i + 1; j < nr; j++) {
+        int a = rest[i], b = rest[j], h = HIDX[a][b];
+        rk[h] = evalBoardPlus(boardEval, a, b);
+        v[n++] = ((u64)rk[h] << 16) | (u32)h;
+        if (validHands) validHands[n - 1] = h;
+        if (hs2) { float w = WSTR[h]; if (w > 0) { totW += w; cardW[a] += w; cardW[b] += w; } }
+    }
+    if (validCount) *validCount = n;
     if (!hs) return;
-    sort(v.begin(), v.end());
-    int below = 0, cb[52] = {0}, n = (int)v.size(); const float denom = 990.0f;   // C(45,2) other hands
+
+    u64 tmp[1081];
+    for (int shift : {16, 24, 32, 40}) {
+        int cnt[256] = {0};
+        for (int i = 0; i < n; i++) cnt[(v[i] >> shift) & 255]++;
+        int at = 0; for (int i = 0; i < 256; i++) { int t = cnt[i]; cnt[i] = at; at += t; }
+        for (int i = 0; i < n; i++) tmp[cnt[(v[i] >> shift) & 255]++] = v[i];
+        memcpy(v, tmp, sizeof(u64) * n);
+    }
+
+    // One pass over equal-rank groups computes both random-range and strong-range strength.
+    // Only cards touched by the current group are reset afterwards.
+    int below = 0, cb[52] = {0}, gc[52] = {0};
+    float bw = 0, cbw[52] = {0}, gcw[52] = {0};
+    const float denom = 990.0f;   // C(45,2) other hands
+    int gh[1081], ga[1081], gb[1081]; float gwgt[1081];
     for (int i = 0; i < n;) {
-        int j = i; int gc[52] = {0};
-        while (j < n && v[j].first == v[i].first) { gc[H1[v[j].second]]++; gc[H2[v[j].second]]++; j++; }
+        int j = i, touched[104], nt = 0; float gw = 0;
+        while (j < n && (v[j] >> 16) == (v[i] >> 16)) {
+            int h = (int)(v[j] & 65535), a = H1[h], b = H2[h];
+            gh[j] = h; ga[j] = a; gb[j] = b;
+            if (!gc[a]) touched[nt++] = a;
+            gc[a]++;
+            if (!gc[b]) touched[nt++] = b;
+            gc[b]++;
+            float w = hs2 ? WSTR[h] : 0; gwgt[j] = w;
+            if (w > 0) { gw += w; gcw[a] += w; gcw[b] += w; }
+            j++;
+        }
         int g = j - i;
-        for (int k = i; k < j; k++) { int h = v[k].second, a = H1[h], b = H2[h];
-            hs[h] = ((float)(below - cb[a] - cb[b]) + 0.5f * (float)(g - gc[a] - gc[b] + 1)) / denom; }
-        for (int k = i; k < j; k++) { cb[H1[v[k].second]]++; cb[H2[v[k].second]]++; }
-        below += g; i = j;
+        for (int k = i; k < j; k++) {
+            int h = gh[k], a = ga[k], b = gb[k];
+            hs[h] = ((float)(below - cb[a] - cb[b]) + 0.5f * (float)(g - gc[a] - gc[b] + 1)) / denom;
+            if (hs2) { float ws = gwgt[k], den = totW - cardW[a] - cardW[b] + ws;
+                hs2[h] = den > 0.5f ? ((bw - cbw[a] - cbw[b]) + 0.5f * (gw - gcw[a] - gcw[b] + ws)) / den : hs[h]; }
+        }
+        for (int k = i; k < j; k++) {
+            int a = ga[k], b = gb[k]; float w = gwgt[k];
+            cb[a]++; cb[b]++;
+            if (w > 0) { cbw[a] += w; cbw[b] += w; }
+        }
+        for (int k = 0; k < nt; k++) { gc[touched[k]] = 0; gcw[touched[k]] = 0; }
+        below += g; bw += gw; i = j;
     }
-    if (!hs2) return;
-    // the same count against the strong range only
-    float totW = 0, cardW[52] = {0}; for (int k = 0; k < n; k++) { int h = v[k].second; float w = WSTR[h]; if (w > 0) { totW += w; cardW[H1[h]] += w; cardW[H2[h]] += w; } }
-    float bw = 0, cbw[52] = {0};
-    for (int i = 0; i < n;) {
-        int j = i; float gw = 0, gcw[52] = {0};
-        while (j < n && v[j].first == v[i].first) { int h = v[j].second; float w = WSTR[h]; if (w > 0) { gw += w; gcw[H1[h]] += w; gcw[H2[h]] += w; } j++; }
-        for (int k = i; k < j; k++) { int h = v[k].second, a = H1[h], b = H2[h]; float ws = WSTR[h], den = totW - cardW[a] - cardW[b] + ws;
-            hs2[h] = den > 0.5f ? ((bw - cbw[a] - cbw[b]) + 0.5f * (gw - gcw[a] - gcw[b] + ws)) / den : hs[h]; }
-        for (int k = i; k < j; k++) { int h = v[k].second; float w = WSTR[h]; if (w > 0) { cbw[H1[h]] += w; cbw[H2[h]] += w; } }
-        bw += gw; i = j;
-    }
-    for (int h = 0; h < NH; h++) if (hs[h] < 0) hs2[h] = -1;
 }
 
 // ================================================================ suit patterns: one stored board per pattern
 static int PERM[24][4], PCARD[24][52]; static u16 PHAND[24][NH];
 static unordered_map<u32, int> FLOPIDX, TURNIDX; static vector<u32> FLOPKEY, TURNKEY;
+// Direct exact-board -> canonical-board lookups, indexed by colex combination number.
+// This keeps hash maps and the 24-permutation canonicalisation out of solve iterations.
+struct BoardLookup { u16 idx; u8 perm; };
+static BoardLookup FLOP_LOOKUP[22100], TURN_LOOKUP[270725];
+static inline int choose2(int n) { return n < 2 ? 0 : n * (n - 1) / 2; }
+static inline int choose3(int n) { return n < 3 ? 0 : n * (n - 1) * (n - 2) / 6; }
+static inline int choose4(int n) { return n < 4 ? 0 : n * (n - 1) * (n - 2) * (n - 3) / 24; }
+static inline int flopLookupIndex(int a, int b, int c) { return choose3(c) + choose2(b) + a; }          // a < b < c
+static inline int turnLookupIndex(int a, int b, int c, int d) { return choose4(d) + choose3(c) + choose2(b) + a; }  // a < b < c < d
 static inline u32 canonKey(const int* c, int n, int* bestPerm) {
     u32 best = 0xFFFFFFFFu; int bp = 0;
     for (int p = 0; p < 24; p++) { int m[4]; for (int i = 0; i < n; i++) m[i] = PCARD[p][c[i]];
@@ -162,8 +241,12 @@ static void initPerms() {
     for (int p = 0; p < 24; p++) { for (int c = 0; c < 52; c++) PCARD[p][c] = (c & ~3) | PERM[p][c & 3]; for (int h = 0; h < NH; h++) PHAND[p][h] = (u16)HIDX[PCARD[p][H1[h]]][PCARD[p][H2[h]]]; }
     int c[4];
     for (c[0] = 0; c[0] < 52; c[0]++) for (c[1] = c[0] + 1; c[1] < 52; c[1]++) for (c[2] = c[1] + 1; c[2] < 52; c[2]++) {
-        u32 key = canonKey(c, 3, nullptr); if (!FLOPIDX.count(key)) { FLOPIDX[key] = (int)FLOPKEY.size(); FLOPKEY.push_back(key); }
-        for (c[3] = c[2] + 1; c[3] < 52; c[3]++) { u32 k4 = canonKey(c, 4, nullptr); if (!TURNIDX.count(k4)) { TURNIDX[k4] = (int)TURNKEY.size(); TURNKEY.push_back(k4); } }
+        int perm; u32 key = canonKey(c, 3, &perm); if (!FLOPIDX.count(key)) { FLOPIDX[key] = (int)FLOPKEY.size(); FLOPKEY.push_back(key); }
+        FLOP_LOOKUP[flopLookupIndex(c[0], c[1], c[2])] = {(u16)FLOPIDX[key], (u8)perm};
+        for (c[3] = c[2] + 1; c[3] < 52; c[3]++) {
+            u32 k4 = canonKey(c, 4, &perm); if (!TURNIDX.count(k4)) { TURNIDX[k4] = (int)TURNKEY.size(); TURNKEY.push_back(k4); }
+            TURN_LOOKUP[turnLookupIndex(c[0], c[1], c[2], c[3])] = {(u16)TURNIDX[k4], (u8)perm};
+        }
     }
 }
 
@@ -412,13 +495,14 @@ struct Solver {
     vector<float> reg; vector<double> avg, evs, evn; vector<int> off;   // off[di] = start of the node's block in reg/avg/evs
     // buckets
     int nbF, nbT, nbR; u8 eBin[256]; u8 sThrF[64], sThrT[64]; vector<float> rThr; vector<u8> relF, relT; vector<float> relR;   // rel*: cut points of the strong-range split per group
+    vector<u8> flopBk, turnBk;   // finished flop/turn bucket for every canonical board and hand, for this detail setting
     atomic<u64> iters{0}; atomic<u64> postNodes{0}; atomic<u64> postBytes{0}; atomic<bool> stopFlag{false}; atomic<bool> memFull{false};
     double elapsed = 0; double avgWeight = 0;
     string tablePath = "preflop_tables.bin";
     function<void(const string&)> log = [](const string& s) { fprintf(stderr, "%s\n", s.c_str()); };
 
     // ---------------------------------------------------------------- buckets
-    void initBuckets() {
+    void initBuckets(int threads) {
         int base = cfg.nE * (cfg.spread ? 2 : 1), m = cfg.rel; nbF = nbT = base * m; nbR = cfg.nR * m;
         // strength groups: equal shares of all (board, hand) pairs, finer at the top
         u64 hist[256] = {0}; for (u8 e : TURN_E) hist[e]++; for (u8 e : FLOP_E) hist[e] += 8; hist[255] = 0;
@@ -439,17 +523,47 @@ struct Solver {
         sort(all.begin(), all.end()); rThr.resize(nR - 1); for (int k = 1; k < nR; k++) { double q = 1.0 - pow(1.0 - (double)k / nR, 1.5); rThr[k - 1] = all[min(all.size() - 1, (size_t)(q * all.size()))]; }
         relR.assign((size_t)nR * (m - 1 > 0 ? m - 1 : 1), 2.0f);
         if (m > 1) { vector<vector<float>> per(nR); for (auto& x : both) per[riverBase(x.first)].push_back(x.second); for (int b = 0; b < nR; b++) { sort(per[b].begin(), per[b].end()); for (int k = 1; k < m; k++) relR[(size_t)b * (m - 1) + k - 1] = per[b].empty() ? 2.0f : per[b][min(per[b].size() - 1, per[b].size() * k / m)]; } }
+        // Finish the flop/turn bucket calculation once here. During a solve, dealPost only
+        // permutes these bytes for the dealt board instead of recomputing every bucket.
+        flopBk.resize(FLOP_E.size()); turnBk.resize(TURN_E.size());
+        runParallel(max(1, threads), (int)FLOPKEY.size(), [&](int fi) {
+            size_t at = (size_t)fi * NH;
+            for (int h = 0; h < NH; h++) flopBk[at + h] = (u8)streetBucket(FLOP_E[at + h], FLOP_S[at + h], FLOP_R[at + h], sThrF, relF);
+        });
+        runParallel(max(1, threads), (int)TURNKEY.size(), [&](int ti) {
+            size_t at = (size_t)ti * NH;
+            for (int h = 0; h < NH; h++) turnBk[at + h] = (u8)streetBucket(TURN_E[at + h], TURN_S[at + h], TURN_R[at + h], sThrT, relT);
+        });
     }
     inline int riverBase(float hs) const { int lo = 0, hi = cfg.nR - 1; while (lo < hi) { int m = (lo + hi) / 2; if (hs >= rThr[m]) lo = m + 1; else hi = m; } return lo; }
     inline int riverBucket(float hs, float hs2) const { int b = riverBase(hs), m = cfg.rel; if (m <= 1) return b; int k = 0; const float* c = &relR[(size_t)b * (m - 1)]; while (k < m - 1 && hs2 > c[k]) k++; return b * m + k; }
     inline int streetBucket(u8 e, u8 sd, u8 rl, const u8* sThr, const vector<u8>& rc) const { int b = eBin[e]; int gI = cfg.spread ? b * 2 + (sd > sThr[b]) : b; int m = cfg.rel; if (m <= 1) return gI; int k = 0; const u8* c = &rc[(size_t)gI * (m - 1)]; while (k < m - 1 && rl > c[k]) k++; return gI * m + k; }
     void dealPost(Deal& d) const {
-        static thread_local vector<float> hs, hs2; hs.resize(NH); hs2.resize(NH); bool two = cfg.rel > 1; riverStrength(d.board, d.rk, hs.data(), two ? hs2.data() : nullptr);
-        for (int h = 0; h < NH; h++) d.bk[2][h] = hs[h] < 0 ? 0 : (u8)riverBucket(hs[h], two ? hs2[h] : 0);
-        int perm; u32 k3 = canonKey(d.board, 3, &perm); int fi = FLOPIDX.find(k3)->second; const u8* E = &FLOP_E[(size_t)fi * NH]; const u8* S = &FLOP_S[(size_t)fi * NH]; const u8* Rl = &FLOP_R[(size_t)fi * NH];
-        for (int h = 0; h < NH; h++) { int hh = PHAND[perm][h]; d.bk[0][h] = (u8)streetBucket(E[hh], S[hh], Rl[hh], sThrF, relF); }
-        u32 k4 = canonKey(d.board, 4, &perm); int ti = TURNIDX.find(k4)->second; E = &TURN_E[(size_t)ti * NH]; S = &TURN_S[(size_t)ti * NH]; Rl = &TURN_R[(size_t)ti * NH];
-        for (int h = 0; h < NH; h++) { int hh = PHAND[perm][h]; d.bk[1][h] = (u8)streetBucket(E[hh], S[hh], Rl[hh], sThrT, relT); }
+        // Hands using a board card are not filled below; keep their bucket bytes defined
+        // and in range rather than leaving stale or uninitialized values behind.
+        memset(d.bk, 0, sizeof(d.bk));
+        static thread_local float hs[NH], hs2[NH];
+        bool two = cfg.rel > 1;
+        int valid[1081], nValid = 0;
+        riverStrength(d.board, d.rk, hs, two ? hs2 : nullptr, valid, &nValid);
+
+        int f[3] = {d.board[0], d.board[1], d.board[2]};
+        int t[4] = {d.board[0], d.board[1], d.board[2], d.board[3]};
+        sort(f, f + 3); sort(t, t + 4);
+        BoardLookup fl = FLOP_LOOKUP[flopLookupIndex(f[0], f[1], f[2])];
+        BoardLookup tl = TURN_LOOKUP[turnLookupIndex(t[0], t[1], t[2], t[3])];
+        const u8* flopRow = &flopBk[(size_t)fl.idx * NH];
+        const u8* turnRow = &turnBk[(size_t)tl.idx * NH];
+        const u16* flopPerm = PHAND[fl.perm];
+        const u16* turnPerm = PHAND[tl.perm];
+
+        // Only hands disjoint from the full board can be held or considered by a traverser.
+        for (int i = 0; i < nValid; i++) {
+            int h = valid[i];
+            d.bk[0][h] = flopRow[flopPerm[h]];
+            d.bk[1][h] = turnRow[turnPerm[h]];
+            d.bk[2][h] = (u8)riverBucket(hs[h], two ? hs2[h] : 0);
+        }
         d.havePost = true;
     }
 
@@ -459,7 +573,7 @@ struct Solver {
         off.assign(g.nDecide + 1, 0); size_t tot = 0; for (auto& n : g.nodes) if (n.type == T_DECIDE) { off[n.di] = (int)tot; tot += (size_t)NC * n.nA; }
         off[g.nDecide] = (int)tot; reg.assign(tot, 0); avg.assign(tot, 0); evs.assign(tot, 0); evn.assign((size_t)g.nDecide * NC, 0);
         if (TURN_E.empty()) { if (!loadTables(tablePath)) { log("Building hand strength tables (one time)..."); buildTables(threads, tableProgress); saveTables(tablePath); } }
-        initBuckets(); return true;
+        initBuckets(threads); return true;
     }
 
     // ---------------------------------------------------------------- postflop actions
@@ -507,6 +621,20 @@ struct Solver {
         if (!cx.gathered) gather(cx);
         int me = cx.trav; Deal& d = *cx.d; float* out = cx.ar.get(cx.nv);
         u32 q[MAXN]; int m = 0; for (int j = 0; j < N; j++) if (j != me && (alive >> j & 1)) q[m++] = d.rk[d.hidx[j]];
+        if (m <= 2) {   // the common heads-up / three-way showdown, without sort + lower_bound
+            int rk[MAXN]; for (int j = 0; j < N; j++) rk[j] = -1;
+            int md = m == 0 ? 0 : m == 2 && q[0] != q[1] ? 2 : 1, seen = 0;
+            for (int j = 0; j < N; j++) if (j != me && (alive >> j & 1)) {
+                rk[j] = md == 1 ? 1 : (q[seen] < q[1 - seen] ? 1 : 3); seen++;
+            }
+            float val[5]; float paid = contrib[me] + ante[me];
+            for (int c = 0; c <= 2 * md; c++) { rk[me] = c; float bonus = 0; val[c] = settleFor(cfg, me, contrib, alive, dead, rk, flopSeen, &bonus) - paid + bonus; }
+            if (m == 0) { for (int k = 0; k < cx.nv; k++) out[k] = val[0]; }
+            else if (md == 1) { u32 opp = q[0]; for (int k = 0; k < cx.nv; k++) { u32 r = cx.vrk[k]; out[k] = val[(r > opp) + (r >= opp)]; } }
+            else { u32 lo = min(q[0], q[1]), hi = max(q[0], q[1]);
+                for (int k = 0; k < cx.nv; k++) { u32 r = cx.vrk[k]; out[k] = val[(r > lo) + (r >= lo) + (r > hi) + (r >= hi)]; } }
+            return out;
+        }
         u32 qs[MAXN]; memcpy(qs, q, sizeof(u32) * m); sort(qs, qs + m); int md = (int)(unique(qs, qs + m) - qs);
         int rk[MAXN]; { int k = 0; for (int j = 0; j < N; j++) if (j != me && (alive >> j & 1)) { int pos = (int)(lower_bound(qs, qs + md, q[k]) - qs); rk[j] = 2 * pos + 1; k++; } else rk[j] = -1; }
         float val[2 * MAXN + 1]; float paid = contrib[me] + ante[me];
@@ -525,6 +653,53 @@ struct Solver {
     }
     static inline void regretMatch(const float* r, int nA, float* s) { float sum = 0; for (int a = 0; a < nA; a++) { s[a] = r[a] > 0 ? r[a] : 0; sum += s[a]; } if (sum > 0) { float inv = 1 / sum; for (int a = 0; a < nA; a++) s[a] *= inv; } else { float u = 1.0f / nA; for (int a = 0; a < nA; a++) s[a] = u; } }
 
+    // The traverser's own-node loops run over every possible hand. Specialising the
+    // action count lets the compiler unroll the small inner loop completely.
+    template <int NA, int FOLD_A>
+    void accumulatePost(const Ctx& cx, const u8* bk, const float* sig, float* acc, float* v, float* const* va, float foldVal) const {
+        for (int k = 0; k < cx.nv; k++) {
+            int o = bk[k] * NA; const float* sg = sig + o; float* ac = acc + o; float x = 0;
+            for (int a = 0; a < NA; a++) x += sg[a] * (a == FOLD_A ? foldVal : va[a][k]);
+            v[k] = x;
+            for (int a = 0; a < NA; a++) ac[a] += (a == FOLD_A ? foldVal : va[a][k]) - x;
+        }
+    }
+    template <int NA>
+    void dispatchPost(const Ctx& cx, const u8* bk, const float* sig, float* acc, float* v, float* const* va, int foldA, float foldVal) const {
+        switch (foldA) {
+            case 0: accumulatePost<NA, 0>(cx, bk, sig, acc, v, va, foldVal); break;
+            case 1: accumulatePost<NA, 1>(cx, bk, sig, acc, v, va, foldVal); break;
+            case 2: accumulatePost<NA, 2>(cx, bk, sig, acc, v, va, foldVal); break;
+            case 3: accumulatePost<NA, 3>(cx, bk, sig, acc, v, va, foldVal); break;
+            case 4: accumulatePost<NA, 4>(cx, bk, sig, acc, v, va, foldVal); break;
+            case 5: accumulatePost<NA, 5>(cx, bk, sig, acc, v, va, foldVal); break;
+            default: accumulatePost<NA, -1>(cx, bk, sig, acc, v, va, foldVal); break;
+        }
+    }
+    template <int NA, bool COLLECT, int FOLD_A>
+    void accumulatePre(const Ctx& cx, const float* sig, float* acc, float* esum, float* cnt, float* v, float* const* va, float foldVal) const {
+        for (int k = 0; k < cx.nv; k++) {
+            int c = cx.vcls[k], o = c * NA; const float* sg = sig + o; float* ac = acc + o; float x = 0;
+            for (int a = 0; a < NA; a++) x += sg[a] * (a == FOLD_A ? foldVal : va[a][k]);
+            v[k] = x;
+            for (int a = 0; a < NA; a++) ac[a] += (a == FOLD_A ? foldVal : va[a][k]) - x;
+            cnt[c] += 1;
+            if (COLLECT) { float* es = esum + o; for (int a = 0; a < NA; a++) es[a] += a == FOLD_A ? foldVal : va[a][k]; }
+        }
+    }
+    template <int NA, bool COLLECT>
+    void dispatchPre(const Ctx& cx, const float* sig, float* acc, float* esum, float* cnt, float* v, float* const* va, int foldA, float foldVal) const {
+        switch (foldA) {
+            case 0: accumulatePre<NA, COLLECT, 0>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            case 1: accumulatePre<NA, COLLECT, 1>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            case 2: accumulatePre<NA, COLLECT, 2>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            case 3: accumulatePre<NA, COLLECT, 3>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            case 4: accumulatePre<NA, COLLECT, 4>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            case 5: accumulatePre<NA, COLLECT, 5>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+            default: accumulatePre<NA, COLLECT, -1>(cx, sig, acc, esum, cnt, v, va, foldVal); break;
+        }
+    }
+
     float* travPost(Ctx& cx, atomic<PNode*>* slot, const PS& s, const float* ante) {
         PAct acts[MAXA]; int nA = postActions(s, acts); int p = s.toAct, st = s.street, nb = st == 1 ? nbF : st == 2 ? nbT : nbR;
         PNode* nd = slot->load(memory_order_acquire);
@@ -539,10 +714,18 @@ struct Solver {
             if (!cx.gathered) gather(cx);
             float* v = cx.ar.get(cx.nv); float* sig = cx.ar.get((size_t)nb * nA); float* acc = cx.ar.get((size_t)nb * nA); size_t mark = cx.ar.top;
             if (nd) for (int b = 0; b < nb; b++) regretMatch(nd->reg + b * nA, nA, sig + b * nA); else for (int i = 0; i < nb * nA; i++) sig[i] = 1.0f / nA;
-            const u8* bk = cx.vb[st - 1]; float* va[MAXA];
-            for (int a = 0; a < nA; a++) { if (acts[a].type == A_FOLD && !cfg.hasBonus) { va[a] = constant(cx, -(s.contrib[p] + ante[p])); continue; } PS s2 = s; int res = applyPost(s2, acts[a]); va[a] = child(a, s2, res); }
+            const u8* bk = cx.vb[st - 1];
+            float* va[MAXA]; int foldA = -1; float foldVal = -(s.contrib[p] + ante[p]);
+            for (int a = 0; a < nA; a++) { if (acts[a].type == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; continue; } PS s2 = s; int res = applyPost(s2, acts[a]); va[a] = child(a, s2, res); }
             memset(acc, 0, sizeof(float) * nb * nA);
-            for (int k = 0; k < cx.nv; k++) { const float* sg = sig + bk[k] * nA; float x = 0; for (int a = 0; a < nA; a++) x += sg[a] * va[a][k]; v[k] = x; float* ac = acc + bk[k] * nA; for (int a = 0; a < nA; a++) ac[a] += va[a][k] - x; }
+            switch (nA) {
+                case 1: dispatchPost<1>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+                case 2: dispatchPost<2>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+                case 3: dispatchPost<3>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+                case 4: dispatchPost<4>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+                case 5: dispatchPost<5>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+                default: dispatchPost<6>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
+            }
             if (nd) { float w = cx.w; for (int i = 0; i < nb * nA; i++) nd->reg[i] += w * acc[i]; }
             cx.ar.top = mark; return v;
         }
@@ -567,11 +750,24 @@ struct Solver {
         if (p == me) {
             float* v = cx.ar.get(cx.nv); float* sig = cx.ar.get(NC * nA); float* acc = cx.ar.get(NC * nA); float* esum = cx.ar.get(NC * nA); float* cnt = cx.ar.get(NC); size_t mark = cx.ar.top;
             for (int c = 0; c < NC; c++) regretMatch(R + c * nA, nA, sig + c * nA);
-            float* va[MAXA];
-            for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD && !cfg.hasBonus) va[a] = constant(cx, -(s.bet[me] + s.ante[me])); else va[a] = travPre(cx, n.child[a]); }
+            float* va[MAXA]; int foldA = -1; float foldVal = -(s.bet[me] + s.ante[me]);
+            for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; } else va[a] = travPre(cx, n.child[a]); }
             memset(acc, 0, sizeof(float) * NC * nA); memset(cnt, 0, sizeof(float) * NC); if (cx.collect) memset(esum, 0, sizeof(float) * NC * nA);
-            for (int k = 0; k < cx.nv; k++) { int c = cx.vcls[k]; const float* sg = sig + c * nA; float x = 0; for (int a = 0; a < nA; a++) x += sg[a] * va[a][k]; v[k] = x; float* ac = acc + c * nA; for (int a = 0; a < nA; a++) ac[a] += va[a][k] - x; cnt[c] += 1;
-                if (cx.collect) { float* es = esum + c * nA; for (int a = 0; a < nA; a++) es[a] += va[a][k]; } }
+            if (cx.collect) switch (nA) {
+                case 1: dispatchPre<1, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 2: dispatchPre<2, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 3: dispatchPre<3, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 4: dispatchPre<4, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 5: dispatchPre<5, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                default: dispatchPre<6, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+            } else switch (nA) {
+                case 1: dispatchPre<1, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 2: dispatchPre<2, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 3: dispatchPre<3, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 4: dispatchPre<4, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                case 5: dispatchPre<5, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+                default: dispatchPre<6, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
+            }
             float w = cx.w; for (int c = 0; c < NC; c++) if (cnt[c] > 0) { float* r = R + c * nA; const float* ac = acc + c * nA; for (int a = 0; a < nA; a++) r[a] += w * ac[a]; }
             if (cx.collect) { double* E = &evs[off[n.di]]; double* En = &evn[(size_t)n.di * NC]; for (int c = 0; c < NC; c++) if (cnt[c] > 0) { for (int a = 0; a < nA; a++) E[c * nA + a] += (double)w * esum[c * nA + a]; En[c] += (double)w * cnt[c]; } }
             cx.ar.top = mark; return v;
@@ -589,7 +785,11 @@ struct Solver {
         d.havePost = false; cx.d = &d; cx.w = w; cx.collect = collect;
         for (int t = 0; t < N; t++) {
             bool used[52] = {false}; for (int i = 0; i < 5; i++) used[d.board[i]] = true; for (int p = 0; p < N; p++) if (p != t) { used[d.hole[p][0]] = true; used[d.hole[p][1]] = true; }
-            int nv = 0; for (int h = 0; h < NH; h++) if (!used[H1[h]] && !used[H2[h]]) { cx.vh[nv] = h; cx.vcls[nv] = (u8)HCLS[h]; nv++; }
+            // Pairs of the sorted remaining deck are already in hand-index order, so this
+            // gives exactly the old valid-hand list without scanning all 1,326 hands.
+            int rest[52], nr = 0; for (int c = 0; c < 52; c++) if (!used[c]) rest[nr++] = c;
+            int nv = 0;
+            for (int i = 0; i < nr; i++) for (int j = i + 1; j < nr; j++) { int h = HIDX[rest[i]][rest[j]]; cx.vh[nv] = h; cx.vcls[nv] = (u8)HCLS[h]; nv++; }
             cx.nv = nv; cx.trav = t; cx.gathered = false; cx.ar.top = 0;
             travPre(cx, 0);
         }
