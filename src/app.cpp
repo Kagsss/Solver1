@@ -24,7 +24,7 @@ typedef int sock_t;
 #include <ctime>
 #include "engine.h"
 extern const char* PAGE_HTML;
-#define APP_VERSION "v1"
+#define APP_VERSION "v1.1"
 
 // ---------------------------------------------------------------- files
 static string baseDir = ".";
@@ -58,24 +58,26 @@ static double physMemMB() {
 enum { ST_IDLE = 0, ST_PREP = 1, ST_RUN = 2, ST_READY = 3, ST_ERROR = 4 };
 static unique_ptr<Solver> S; static string curCfg, curFile, curName, errMsg; static atomic<int> state{ST_IDLE}; static atomic<double> prepPct{0}; static thread runner; static mutex mu;
 static double rateIt = 0, rateT = 0, rate = 0, lastSave = 0; static double gains[MAXN]; static double startElapsed = 0;
+static mutex statMu;   // rate, gains and startElapsed are written by the solve thread and read by the page
+static void setGains() { double g[MAXN] = {0}; S->deviationGain(g); lock_guard<mutex> lk(statMu); for (int p = 0; p < MAXN; p++) gains[p] = g[p]; }
 
 static void joinRunner() { if (runner.joinable()) runner.join(); }
 static atomic<bool> cancelReq{false};
 static void stopSolve() { cancelReq = true; if (S) S->stopFlag = true; joinRunner(); cancelReq = false; if (S) S->stopFlag = false; }
 static void runLoop() {
-    rateIt = (double)S->iters.load(); rateT = S->elapsed; lastSave = S->elapsed; startElapsed = S->elapsed; state = ST_RUN;
+    rateIt = (double)S->iters.load(); rateT = S->elapsed; lastSave = S->elapsed; { lock_guard<mutex> lk(statMu); startElapsed = S->elapsed; } state = ST_RUN;
     S->run([&] {
-        double it = (double)S->iters.load(), t = S->elapsed; if (t - rateT >= 3) { rate = (it - rateIt) / (t - rateT); rateIt = it; rateT = t; S->deviationGain(gains); }
+        double it = (double)S->iters.load(), t = S->elapsed; if (t - rateT >= 3) { { lock_guard<mutex> lk(statMu); rate = (it - rateIt) / (t - rateT); } rateIt = it; rateT = t; setGains(); }
         if (t - lastSave >= 600) { lastSave = t; S->save(curFile, curCfg, true); }
     });
-    S->deviationGain(gains); S->save(curFile, curCfg, true); state = ST_READY;
+    setGains(); S->save(curFile, curCfg, true); state = ST_READY;
 }
 static bool startNew(const string& body, string& err) {
     bool ok; JV j = parseJson(body, &ok); if (!ok || j.t != JV::OBJ) { err = "The setup could not be read."; return false; }
     stopSolve(); S.reset(new Solver); S->cfg = configFromJson(j); S->tablePath = baseDir + "/preflop_tables.bin"; S->log = [](const string&) {};
     curCfg = body; curName = j.str("name", "solve"); makeDir(solvesDir());
     string base = safeName(curName), file = solvesDir() + "/" + base + ".sol"; for (int k = 2; k < 1000; k++) { FILE* f = fopen(file.c_str(), "rb"); if (!f) break; fclose(f); file = solvesDir() + "/" + base + "_" + to_string(k) + ".sol"; }
-    curFile = file; state = ST_PREP; prepPct = 0; for (int p = 0; p < MAXN; p++) gains[p] = 0; rate = 0;
+    curFile = file; state = ST_PREP; prepPct = 0; { lock_guard<mutex> lk(statMu); for (int p = 0; p < MAXN; p++) gains[p] = 0; rate = 0; }
     S->g.maxNodes = 1500000;
     runner = thread([] { try { if (!S->prepare(S->cfg.threads, [](double p) { prepPct = p; })) { errMsg = "This tree is too big. Allow fewer callers or turn limps off."; state = ST_ERROR; return; } } catch (std::bad_alloc&) { errMsg = "The computer does not have enough memory for this tree. Allow fewer callers or turn limps off."; state = ST_ERROR; return; }
         if (cancelReq) { state = ST_IDLE; return; } runLoop(); });
@@ -86,7 +88,7 @@ static bool loadFile(const string& file, string& err) {
     stopSolve(); S.reset(new Solver); S->cfg = configFromJson(parseJson(cj)); S->tablePath = baseDir + "/preflop_tables.bin"; S->log = [](const string&) {}; S->cfg.memLimitMB = max(S->cfg.memLimitMB, physMemMB() * 0.6);
     curCfg = cj; curFile = path; curName = parseJson(cj).str("name", file); state = ST_PREP; prepPct = 0;
     if (!S->prepare(S->cfg.threads, [](double p) { prepPct = p; }) || !S->load(path)) { err = "That file does not match this version of the solver."; S.reset(); state = ST_IDLE; return false; }
-    S->deviationGain(gains); rate = 0; state = ST_READY; return true;
+    setGains(); { lock_guard<mutex> lk(statMu); rate = 0; } state = ST_READY; return true;
 }
 
 // ---------------------------------------------------------------- JSON for the page
@@ -103,7 +105,7 @@ static string nodeJson(int id) {
     o += ",\"path\":["; for (size_t i = 0; i + 1 < chain.size(); i++) { PreNode& pn = g.nodes[chain[i]]; o += i ? "," : ""; o += "{\"id\":" + to_string(chain[i]) + ",\"seat\":" + to_string(pn.player) + ",\"pos\":\"" + g.names[pn.player] + "\",\"label\":\"" + actLabel(g, pn, g.nodes[chain[i + 1]].pact) + "\",\"t\":" + to_string(pn.atype[g.nodes[chain[i + 1]].pact]) + "}"; } o += "]";
     if (n.type != T_DECIDE) { o += ",\"alive\":["; bool first = true; for (int p = 0; p < N; p++) if (!(n.st.folded >> p & 1)) { o += first ? "" : ","; o += "\"" + g.names[p] + "\""; first = false; } return o + "]}"; }
     int nA = n.nA, p = n.player; vector<float> sg(NC * nA), reach(NC); S->avgStrategy(id, sg.data()); S->ownReach(id, p, reach.data());
-    const double* E = &S->evs[S->off[n.di]]; const double* En = &S->evn[(size_t)n.di * NC]; double tot = 0, act[MAXA] = {0};
+    vector<double> E(NC * MAXA), En(NC); S->nodeEv(id, E.data(), En.data()); double tot = 0, act[MAXA] = {0};
     for (int c = 0; c < NC; c++) { double w = CLS_COMBOS[c] * reach[c]; tot += w; for (int a = 0; a < nA; a++) act[a] += w * sg[c * nA + a]; }
     o += ",\"seat\":" + to_string(p) + ",\"pos\":\"" + g.names[p] + "\",\"toCall\":" + num(n.st.cur - n.st.bet[p], 2) + ",\"rangePct\":" + num(100 * tot / 1326, 2) + ",\"actions\":[";
     for (int a = 0; a < nA; a++) { o += a ? "," : ""; o += "{\"label\":\"" + actLabel(g, n, a) + "\",\"t\":" + to_string(n.atype[a]) + ",\"to\":" + num(n.ato[a], 2) + ",\"child\":" + to_string(n.child[a]) + ",\"ctype\":" + to_string(g.nodes[n.child[a]].type) + ",\"freq\":" + num(tot > 0 ? act[a] / tot : 0, 4) + ",\"combos\":" + num(act[a], 1) + "}"; }
@@ -115,7 +117,7 @@ static string nodeJson(int id) {
 static string statusJson() {
     string o = "{\"state\":" + to_string(state.load()) + ",\"version\":\"" APP_VERSION "\",\"prep\":" + num(prepPct.load(), 3);
     if (state == ST_ERROR) o += ",\"error\":\"" + jesc(errMsg) + "\"";
-    if (S && (state == ST_RUN || state == ST_READY)) { double mx = 0; for (int p = 0; p < S->N; p++) mx = max(mx, gains[p]);
+    if (S && (state == ST_RUN || state == ST_READY)) { double mx = 0, rate, startElapsed; { lock_guard<mutex> lk(statMu); for (int p = 0; p < S->N; p++) mx = max(mx, gains[p]); rate = ::rate; startElapsed = ::startElapsed; }
         o += ",\"name\":\"" + jesc(curName) + "\",\"file\":\"" + jesc(curFile.substr(curFile.find_last_of("/\\") + 1)) + "\",\"deals\":" + num((double)S->iters.load(), 0) + ",\"elapsed\":" + num(S->elapsed, 1) + ",\"started\":" + num(startElapsed, 1) + ",\"maxSeconds\":" + num(S->cfg.maxSeconds, 0) + ",\"rate\":" + num(rate, 0)
             + ",\"memMB\":" + num(S->postBytes.load() / 1048576.0 + S->reg.size() * 20.0 / 1048576.0, 1) + ",\"memFull\":" + (S->memFull.load() ? "true" : "false") + ",\"gain\":" + num(mx, 3) + ",\"players\":" + to_string(S->N) + ",\"decisions\":" + to_string(S->g.nDecide) + ",\"config\":" + curCfg; }
     return o + "}";
