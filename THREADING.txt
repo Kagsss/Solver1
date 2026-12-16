@@ -1,0 +1,82 @@
+THREADING AND PUSH-OR-FOLD CHANGES (v1.1)
+=========================================
+Starting point: commit e637e2f. Each finding below was first reproduced on that commit, then fixed, then
+re-tested. Everything was run on a 2-core Linux machine. Nothing here was run on Windows.
+
+What was wrong in v1, and what v1.1 does
+----------------------------------------
+1. Workers overwrote each other. Regrets and EV sums were plain arrays that several workers read and
+   wrote at once. ThreadSanitizer reported it on the first run (regretMatch reading, travPre writing).
+   Now every decision node has a one-byte lock. A worker holds it only to copy the node's regrets out, and
+   again to add its update in, so no update is lost and no half-written row is read.
+2. Averaging, the page's results and the 10-minute save read the same arrays while workers changed them.
+   Now averaging and the page's reads use the same node locks. For a save, every worker first finishes
+   the deal it is on and waits, so the file is one exact moment of the solve.
+3. Postflop memory accounting. When two workers made the same node, the loser's node was freed but still
+   counted. The limit check and the booking were two steps, so workers could pass the limit together.
+   Now the check and the booking are one step, and a discarded node is un-counted.
+4. Under a full memory limit, a node could be made below a parent that was never stored. Nothing owned
+   it: it was counted, never found again and never freed. Now nothing is made below an unstored node.
+   (Small in practice: 2 such nodes in 40 test runs. The limit itself kept it bounded.)
+5. "Continue" after a solve ended by itself did nothing, because the stop signal was left on.
+   Now the engine ends its own workers with a separate signal.
+6. Push or fold games built and used the postflop strength tables although no flop is ever played.
+   Now they compute showdown ranks only. Evaluator, payouts, dealing and arithmetic are untouched.
+
+Not changed: the game tree, betting options, buckets, number precision, random dealing, file format.
+
+Tests (original = e637e2f, fixed = v1.1)
+----------------------------------------
+Same answers: one worker, fixed seed, 5,000 deals, complete checkpoint compared byte for byte, 7 setups
+  (heads-up push/fold; 3-way push/fold with ante and uneven stacks; the same with squid; heads-up 100 bb;
+  3-way 50 bb; six-max 100 bb; 4-way uneven stacks with button ante and limps): all 7 identical.
+ThreadSanitizer, engine stress test (4 workers, checkpoints and a reading thread during the solve):
+  original 135 reports; fixed 0, also with memory limits of 0.2 MB and 0.05 MB.
+ThreadSanitizer, the app over its web interface (start, read results, end, continue, stop, load):
+  original 113 reports; fixed 0.
+Checkpoint is one moment (a sum that is exact only between deals): original off by up to 0.1%; fixed exact.
+Counters against what is really stored, 4 workers: original 1 node and 256 bytes over in one run; fixed equal.
+Memory limit, one worker, 40 limits: original 2 runs with an ownerless node; fixed none.
+Continue after the time ran out: original 0 new deals; fixed continues.
+Chip test, table test, stop and resume from the command line: pass.
+A push or fold solve in a folder with no preflop_tables.bin runs and does not create the file.
+
+Reference solvers (fixed engine; "hands different")
+  heads-up 10 bb push/fold, 3,000,000 deals   1 worker 0.3 / 0.0%   2 workers 0.3 / 0.1%   4 workers 0.3 / 0.3%
+  same with 0.25 bb ante                      1 worker 0.2 / 0.2%   2 workers 0.6 / 0.4%   4 workers 0.3 / 0.7%
+  3-way 15/8/12, bb ante, 4,000,000 deals     1 worker 3.7%         2 workers 4.0%         4 workers 3.8%
+  same with 3 bb squid                        1 worker 2.7%         2 workers 2.6%         4 workers 2.7%
+  original with 2 workers: 0.3 / 0.1%, 0.5 / 0.5%, 3.4%, 2.6%.
+  The 3-way figure moves between 3.3% and 3.9% from seed to seed with one worker (where original and fixed
+  do exactly the same arithmetic), so 3.4% against 3.7-4.0% is not a measured difference.
+  "4 workers" ran on 2 cores, so it tests correctness, not speed.
+The Monker six-max comparison was not run: the Monker pack is not on the test machine.
+
+Speed, deals per second (2-core machine, median of 3 runs of 8 seconds)
+                              original            fixed
+                           1 worker  2 workers  1 worker  2 workers
+  heads-up push/fold 10 bb   18,700    38,800     49,700    94,100     about 2.5x
+  3-way push/fold            14,400    27,600     33,700    56,700     about 2.1-2.3x
+  heads-up 100 bb             7,460    14,500      7,180    12,000     see below
+  six-max 100 bb              5,640    11,200      5,650    10,500     see below
+Full games are not faster. Best of 6 runs of a fixed number of deals: heads-up 100 bb, 2 workers
+13,600 original against 13,400 fixed; 1 worker 7,560 against 7,180; six-max, 2 workers 10,800 against 9,900.
+So the locks cost roughly 0 to 10% on games with flops. Single runs on this machine vary by about 10%.
+Going from 1 to 2 workers gives 1.7x to 1.9x in the fixed engine (1.8x to 2.1x in the original).
+More than 2 workers could not be measured here. How it scales on a 14-core laptop is unknown.
+
+Convergence at equal deals (400,000 deals, 2 workers, "gain" = estimated bb/100 still available)
+  heads-up 100 bb, 2 seeds:  original 0.321, 0.326    fixed 0.325, 0.314
+  six-max 100 bb, 6 seeds:   original 1.37 to 1.70 (mean 1.50)    fixed 1.43 to 1.82 (mean 1.56)
+  One worker, 3 seeds, six-max: 1.49 to 1.63. The six-max difference is inside the seed-to-seed spread.
+  Push/fold reaches the same gain (0.001 to 0.008 bb/100) in both.
+
+Not verified
+------------
+- The Windows programs were rebuilt from this source but not run.
+- Scaling past 2 workers, and speed on the real laptop.
+- Long full-game runs, the Monker comparison, damaged or oversized checkpoint files.
+- Running out of memory is still an approximation: lines that could not be stored are played at random
+  below that point. It is not the same as a solve with enough memory.
+
+How to repeat the checks: BUILD.txt.

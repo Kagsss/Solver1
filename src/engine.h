@@ -5,6 +5,8 @@
 // Preflop a hand is one of the 169 classes. Postflop hands are grouped into buckets by strength (and spread on
 // flop and turn); the postflop betting tree behind every preflop line is created the first time play reaches it.
 #pragma once
+#include <mutex>
+#include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <cstdint>
@@ -485,7 +487,13 @@ struct Game {
 // ================================================================ postflop betting
 struct PS { float contrib[MAXN], stack[MAXN], sbet[MAXN]; float dead, cur, lastInc; u16 alive, allin, need, acted; int8_t street, toAct, nRaises, np; };
 struct PAct { u8 type; float put; };
-struct PNode { atomic<PNode*> ch[MAXA]; float* reg; u8 nA, street; };
+// One byte per decision node. Workers hold it only while they copy a node's regrets out or add
+// their update in, so every read sees a whole update and no update is lost.
+struct NodeLock { atomic<u8> f{0};
+    inline void lock() { for (int spin = 0;;) { if (!f.exchange(1, memory_order_acquire)) return; while (f.load(memory_order_relaxed)) { if (++spin > 200) { this_thread::yield(); spin = 0; } } } }
+    inline void unlock() { f.store(0, memory_order_release); } };
+struct LockGuard { NodeLock& l; explicit LockGuard(NodeLock& x) : l(x) { l.lock(); } ~LockGuard() { l.unlock(); } LockGuard(const LockGuard&) = delete; };
+struct PNode { atomic<PNode*> ch[MAXA]; float* reg; u8 nA, street; NodeLock lk; };
 
 struct Deal { int board[5]; int hole[MAXN][2]; int hidx[MAXN]; bool havePost; u32 rk[NH]; u8 bk[3][NH]; };
 
@@ -497,7 +505,21 @@ struct Solver {
     int nbF, nbT, nbR; u8 eBin[256]; u8 sThrF[64], sThrT[64]; vector<float> rThr; vector<u8> relF, relT; vector<float> relR;   // rel*: cut points of the strong-range split per group
     vector<u8> flopBk, turnBk;   // finished flop/turn bucket for every canonical board and hand, for this detail setting
     atomic<u64> iters{0}; atomic<u64> postNodes{0}; atomic<u64> postBytes{0}; atomic<bool> stopFlag{false}; atomic<bool> memFull{false};
-    double elapsed = 0; double avgWeight = 0;
+    atomic<double> elapsed{0}; double avgWeight = 0;
+    // Threading. reg/avg/evs/evn of a preflop node are guarded by preLk[di]; a postflop node's regrets by its own lock.
+    // stopFlag is only ever an outside request to stop; run() ends its own workers with `quit`, so a solve that
+    // finished by itself can be continued.
+    // The locks are spread out (up to one per 64-byte cache line, within about 8 MB) so that workers locking
+    // different nodes do not keep invalidating each other's cache line.
+    mutable vector<NodeLock> preLk; size_t preLkStride = 1; inline NodeLock& lockOf(int di) const { return preLk[(size_t)di * preLkStride]; }
+    atomic<bool> quit{false};
+    // Gate: lets one thread stop every worker between two deals (used to write a checkpoint that is one moment in time).
+    mutable mutex gateMu, exclMu; mutable condition_variable gateCv; mutable int gateRunning = 0; mutable bool gatePaused = false; mutable atomic<bool> pauseFlag{false};
+    void gateEnter() const { unique_lock<mutex> lk(gateMu); gateCv.wait(lk, [&] { return !gatePaused; }); gateRunning++; }
+    void gateLeave() const { { lock_guard<mutex> lk(gateMu); gateRunning--; } gateCv.notify_all(); }
+    void gatePark() const { unique_lock<mutex> lk(gateMu); if (!gatePaused) return; gateRunning--; gateCv.notify_all(); gateCv.wait(lk, [&] { return !gatePaused; }); gateRunning++; }
+    struct Paused { const Solver& s; explicit Paused(const Solver& x) : s(x) { s.exclMu.lock(); unique_lock<mutex> lk(s.gateMu); s.gatePaused = true; s.pauseFlag.store(true); s.gateCv.wait(lk, [&] { return s.gateRunning == 0; }); }
+        ~Paused() { { lock_guard<mutex> lk(s.gateMu); s.gatePaused = false; s.pauseFlag.store(false); } s.gateCv.notify_all(); s.exclMu.unlock(); } Paused(const Paused&) = delete; };
     string tablePath = "preflop_tables.bin";
     function<void(const string&)> log = [](const string& s) { fprintf(stderr, "%s\n", s.c_str()); };
 
@@ -542,6 +564,8 @@ struct Solver {
         // Hands using a board card are not filled below; keep their bucket bytes defined
         // and in range rather than leaving stale or uninitialized values behind.
         memset(d.bk, 0, sizeof(d.bk));
+        // Trees without flop decisions need exact showdown ranks only.
+        if (g.nFlopTerm == 0) { riverStrength(d.board, d.rk, nullptr); d.havePost = true; return; }
         static thread_local float hs[NH], hs2[NH];
         bool two = cfg.rel > 1;
         int valid[1081], nValid = 0;
@@ -572,6 +596,9 @@ struct Solver {
         N = cfg.N; g.buildTree(); if (g.tooBig) return false;
         off.assign(g.nDecide + 1, 0); size_t tot = 0; for (auto& n : g.nodes) if (n.type == T_DECIDE) { off[n.di] = (int)tot; tot += (size_t)NC * n.nA; }
         off[g.nDecide] = (int)tot; reg.assign(tot, 0); avg.assign(tot, 0); evs.assign(tot, 0); evn.assign((size_t)g.nDecide * NC, 0);
+        preLkStride = (size_t)max(1.0, min(64.0, 8388608.0 / max(1, g.nDecide))); preLk = vector<NodeLock>((size_t)g.nDecide * preLkStride);
+        nbF = nbT = cfg.nE * (cfg.spread ? 2 : 1) * cfg.rel; nbR = cfg.nR * cfg.rel;
+        if (g.nFlopTerm == 0) return true;   // no flop is ever played: the strength tables and buckets are not needed
         if (TURN_E.empty()) { if (!loadTables(tablePath)) { log("Building hand strength tables (one time)..."); buildTables(threads, tableProgress); saveTables(tablePath); } }
         initBuckets(threads); return true;
     }
@@ -647,10 +674,16 @@ struct Solver {
 
     PNode* newPNode(int nA, int street) {
         int nb = street == 1 ? nbF : street == 2 ? nbT : nbR; size_t bytes = sizeof(PNode) + sizeof(float) * nb * nA;
-        if ((double)(postBytes.load(memory_order_relaxed) + bytes) > cfg.memLimitMB * 1048576.0) { memFull = true; return nullptr; }
-        PNode* n = (PNode*)calloc(1, sizeof(PNode)); n->reg = (float*)calloc((size_t)nb * nA, sizeof(float)); n->nA = (u8)nA; n->street = (u8)street;
-        postBytes += bytes; postNodes++; return n;
+        // Check the limit and take the bytes in one step, so two workers cannot both squeeze under it.
+        double lim = cfg.memLimitMB * 1048576.0; u64 cur = postBytes.load(memory_order_relaxed);
+        for (;;) { if ((double)(cur + bytes) > lim) { memFull = true; return nullptr; } if (postBytes.compare_exchange_weak(cur, cur + bytes, memory_order_relaxed)) break; }
+        PNode* n = (PNode*)calloc(1, sizeof(PNode)); float* r = n ? (float*)calloc((size_t)nb * nA, sizeof(float)) : nullptr;
+        if (!n || !r) { free(n); free(r); postBytes.fetch_sub(bytes, memory_order_relaxed); memFull = true; return nullptr; }
+        n->reg = r; n->nA = (u8)nA; n->street = (u8)street; postNodes.fetch_add(1, memory_order_relaxed); return n;
     }
+    // a node that lost the race to be stored: give its memory and its count back
+    void dropPNode(PNode* n) { int nb = n->street == 1 ? nbF : n->street == 2 ? nbT : nbR; size_t bytes = sizeof(PNode) + sizeof(float) * nb * n->nA; free(n->reg); free(n); postBytes.fetch_sub(bytes, memory_order_relaxed); postNodes.fetch_sub(1, memory_order_relaxed); }
+    // r and s may be the same array
     static inline void regretMatch(const float* r, int nA, float* s) { float sum = 0; for (int a = 0; a < nA; a++) { s[a] = r[a] > 0 ? r[a] : 0; sum += s[a]; } if (sum > 0) { float inv = 1 / sum; for (int a = 0; a < nA; a++) s[a] *= inv; } else { float u = 1.0f / nA; for (int a = 0; a < nA; a++) s[a] = u; } }
 
     // The traverser's own-node loops run over every possible hand. Specialising the
@@ -702,18 +735,19 @@ struct Solver {
 
     float* travPost(Ctx& cx, atomic<PNode*>* slot, const PS& s, const float* ante) {
         PAct acts[MAXA]; int nA = postActions(s, acts); int p = s.toAct, st = s.street, nb = st == 1 ? nbF : st == 2 ? nbT : nbR;
-        PNode* nd = slot->load(memory_order_acquire);
-        if (!nd) { PNode* fresh = newPNode(nA, st); if (fresh) { PNode* exp = nullptr; if (slot->compare_exchange_strong(exp, fresh)) nd = fresh; else { free(fresh->reg); free(fresh); nd = exp; } } }
+        // slot == nullptr: a node above could not be stored (memory limit), so nothing below it may be stored either;
+        // a node made here would have no owner and could never be found or freed.
+        PNode* nd = slot ? slot->load(memory_order_acquire) : nullptr;
+        if (!nd && slot) { PNode* fresh = newPNode(nA, st); if (fresh) { PNode* exp = nullptr; if (slot->compare_exchange_strong(exp, fresh)) nd = fresh; else { dropPNode(fresh); nd = exp; } } }
         auto child = [&](int a, const PS& s2, int res) -> float* {
             if (res == 2) { int w = __builtin_ctz((u32)s2.alive); if (w == cx.trav) return constant(cx, winAlone(w, s2.contrib, s2.dead, ante, true)); return constant(cx, -(s2.contrib[cx.trav] + ante[cx.trav]) + cfg.bonus[w][cx.trav]); }
             if (res == 1) return showdown(cx, s2.contrib, s2.alive, s2.dead, ante, true);
-            if (nd) return travPost(cx, &nd->ch[a], s2, ante);
-            atomic<PNode*> none{nullptr}; return travPost(cx, &none, s2, ante);   // out of memory: play on without storing
+            return travPost(cx, nd ? &nd->ch[a] : nullptr, s2, ante);   // no node: play on without storing
         };
         if (p == cx.trav) {
             if (!cx.gathered) gather(cx);
             float* v = cx.ar.get(cx.nv); float* sig = cx.ar.get((size_t)nb * nA); float* acc = cx.ar.get((size_t)nb * nA); size_t mark = cx.ar.top;
-            if (nd) for (int b = 0; b < nb; b++) regretMatch(nd->reg + b * nA, nA, sig + b * nA); else for (int i = 0; i < nb * nA; i++) sig[i] = 1.0f / nA;
+            if (nd) { { LockGuard lg(nd->lk); memcpy(sig, nd->reg, sizeof(float) * nb * nA); } for (int b = 0; b < nb; b++) regretMatch(sig + b * nA, nA, sig + b * nA); } else for (int i = 0; i < nb * nA; i++) sig[i] = 1.0f / nA;
             const u8* bk = cx.vb[st - 1];
             float* va[MAXA]; int foldA = -1; float foldVal = -(s.contrib[p] + ante[p]);
             for (int a = 0; a < nA; a++) { if (acts[a].type == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; continue; } PS s2 = s; int res = applyPost(s2, acts[a]); va[a] = child(a, s2, res); }
@@ -726,11 +760,11 @@ struct Solver {
                 case 5: dispatchPost<5>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
                 default: dispatchPost<6>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
             }
-            if (nd) { float w = cx.w; for (int i = 0; i < nb * nA; i++) nd->reg[i] += w * acc[i]; }
+            if (nd) { float w = cx.w; LockGuard lg(nd->lk); for (int i = 0; i < nb * nA; i++) nd->reg[i] += w * acc[i]; }
             cx.ar.top = mark; return v;
         }
         // another player: one sampled action for the hand he was dealt
-        int b = cx.d->bk[st - 1][cx.d->hidx[p]]; float sg[MAXA]; if (nd) regretMatch(nd->reg + b * nA, nA, sg); else for (int a = 0; a < nA; a++) sg[a] = 1.0f / nA;
+        int b = cx.d->bk[st - 1][cx.d->hidx[p]]; float sg[MAXA]; if (nd) { { LockGuard lg(nd->lk); memcpy(sg, nd->reg + b * nA, sizeof(float) * nA); } regretMatch(sg, nA, sg); } else for (int a = 0; a < nA; a++) sg[a] = 1.0f / nA;
         float u = cx.rng.unit(); int a = 0; for (; a < nA - 1; a++) { u -= sg[a]; if (u < 0) break; }
         PS s2 = s; int res = applyPost(s2, acts[a]); return child(a, s2, res);
     }
@@ -746,10 +780,11 @@ struct Solver {
         if (n.type == T_FOLDWIN) { int w = __builtin_ctz((u32)(((1 << N) - 1) & ~s.folded)); if (w == me) return constant(cx, winAlone(w, s.bet, s.dead, s.ante, false)); return constant(cx, -(s.bet[me] + s.ante[me]) + cfg.bonus[w][me]); }
         if (n.type == T_SHOW) return showdown(cx, s.bet, (u32)(((1 << N) - 1) & ~s.folded), s.dead, s.ante, true);
         if (n.type == T_FLOP) return enterFlop(cx, n);
-        int p = n.player, nA = n.nA; float* R = &reg[off[n.di]];
+        int p = n.player, nA = n.nA; float* R = &reg[off[n.di]]; NodeLock& L = lockOf(n.di);
         if (p == me) {
             float* v = cx.ar.get(cx.nv); float* sig = cx.ar.get(NC * nA); float* acc = cx.ar.get(NC * nA); float* esum = cx.ar.get(NC * nA); float* cnt = cx.ar.get(NC); size_t mark = cx.ar.top;
-            for (int c = 0; c < NC; c++) regretMatch(R + c * nA, nA, sig + c * nA);
+            { LockGuard lg(L); memcpy(sig, R, sizeof(float) * NC * nA); }
+            for (int c = 0; c < NC; c++) regretMatch(sig + c * nA, nA, sig + c * nA);
             float* va[MAXA]; int foldA = -1; float foldVal = -(s.bet[me] + s.ante[me]);
             for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; } else va[a] = travPre(cx, n.child[a]); }
             memset(acc, 0, sizeof(float) * NC * nA); memset(cnt, 0, sizeof(float) * NC); if (cx.collect) memset(esum, 0, sizeof(float) * NC * nA);
@@ -768,11 +803,12 @@ struct Solver {
                 case 5: dispatchPre<5, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
                 default: dispatchPre<6, false>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;
             }
-            float w = cx.w; for (int c = 0; c < NC; c++) if (cnt[c] > 0) { float* r = R + c * nA; const float* ac = acc + c * nA; for (int a = 0; a < nA; a++) r[a] += w * ac[a]; }
+            float w = cx.w; LockGuard lg(L);
+            for (int c = 0; c < NC; c++) if (cnt[c] > 0) { float* r = R + c * nA; const float* ac = acc + c * nA; for (int a = 0; a < nA; a++) r[a] += w * ac[a]; }
             if (cx.collect) { double* E = &evs[off[n.di]]; double* En = &evn[(size_t)n.di * NC]; for (int c = 0; c < NC; c++) if (cnt[c] > 0) { for (int a = 0; a < nA; a++) E[c * nA + a] += (double)w * esum[c * nA + a]; En[c] += (double)w * cnt[c]; } }
             cx.ar.top = mark; return v;
         }
-        int c = HCLS[cx.d->hidx[p]]; float sg[MAXA]; regretMatch(R + c * nA, nA, sg);
+        int c = HCLS[cx.d->hidx[p]]; float sg[MAXA]; { LockGuard lg(L); memcpy(sg, R + c * nA, sizeof(float) * nA); } regretMatch(sg, nA, sg);
         float u = cx.rng.unit(); int a = 0; for (; a < nA - 1; a++) { u -= sg[a]; if (u < 0) break; }
         return travPre(cx, n.child[a]);
     }
@@ -799,19 +835,23 @@ struct Solver {
     void avgRec(int id, int p, const float* reach, float w) {
         PreNode& n = g.nodes[id]; if (n.type != T_DECIDE) return; int nA = n.nA;
         if (n.player != p) { for (int a = 0; a < nA; a++) avgRec(n.child[a], p, reach, w); return; }
-        float* R = &reg[off[n.di]]; double* A = &avg[off[n.di]]; float sig[NC * MAXA]; for (int c = 0; c < NC; c++) regretMatch(R + c * nA, nA, sig + c * nA);
-        for (int c = 0; c < NC; c++) { double r = (double)reach[c] * w; if (r > 0) for (int a = 0; a < nA; a++) A[c * nA + a] += r * sig[c * nA + a]; }
+        float* R = &reg[off[n.di]]; double* A = &avg[off[n.di]]; float sig[NC * MAXA];
+        { LockGuard lg(lockOf(n.di)); memcpy(sig, R, sizeof(float) * NC * nA); }
+        for (int c = 0; c < NC; c++) regretMatch(sig + c * nA, nA, sig + c * nA);
+        { LockGuard lg(lockOf(n.di)); for (int c = 0; c < NC; c++) { double r = (double)reach[c] * w; if (r > 0) for (int a = 0; a < nA; a++) A[c * nA + a] += r * sig[c * nA + a]; } }
         for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD) continue; float nr[NC]; float mx = 0; for (int c = 0; c < NC; c++) { nr[c] = reach[c] * sig[c * nA + a]; mx = max(mx, nr[c]); } if (mx > 1e-7f) avgRec(n.child[a], p, nr, w); }
     }
     void avgPass(float w) { float one[NC]; for (int c = 0; c < NC; c++) one[c] = 1; for (int p = 0; p < N; p++) avgRec(0, p, one, w); avgWeight += w; }
 
     // ---------------------------------------------------------------- run
     void run(const function<void()>& tick) {
-        int T = cfg.threads; auto t0 = chrono::steady_clock::now(); double base = elapsed; u64 it0 = iters.load();
+        int T = cfg.threads; auto t0 = chrono::steady_clock::now(); double base = elapsed; u64 it0 = iters.load(); quit = false;
         vector<thread> th;
         for (int t = 0; t < T; t++) th.emplace_back([&, t] {
             unique_ptr<Ctx> cx(new Ctx); cx->rng.seed(cfg.seed * 7919 + (u64)t * 104729 + iters.load() * 31 + 17); cx->ar.buf.resize((size_t)1 << 20); unique_ptr<Deal> d(new Deal);
-            while (!stopFlag.load(memory_order_relaxed)) { u64 it = iters.fetch_add(1, memory_order_relaxed); float w = (float)((double)(it + 1) / 1000.0); iteration(*cx, *d, w, true); }
+            gateEnter();
+            while (!quit.load(memory_order_relaxed) && !stopFlag.load(memory_order_relaxed)) { if (pauseFlag.load(memory_order_relaxed)) gatePark(); u64 it = iters.fetch_add(1, memory_order_relaxed); float w = (float)((double)(it + 1) / 1000.0); iteration(*cx, *d, w, true); }
+            gateLeave();
         });
         u64 lastAvg = it0; double lastTick = 0;
         for (;;) {
@@ -821,14 +861,16 @@ struct Solver {
             if (now - lastTick > 1.0) { lastTick = now; if (tick) tick(); }
             if ((cfg.maxSeconds > 0 && elapsed >= cfg.maxSeconds) || (cfg.maxIters > 0 && (double)it >= cfg.maxIters) || stopFlag.load()) break;
         }
-        stopFlag = true; for (auto& t : th) t.join(); avgPass((float)((double)iters.load() / 1000.0));
+        quit = true; for (auto& t : th) t.join(); avgPass((float)((double)iters.load() / 1000.0));
         elapsed = base + chrono::duration<double>(chrono::steady_clock::now() - t0).count();
     }
     u64 avgEvery() const { return (u64)max(200.0, min(20000.0, (double)g.nDecide * 0.5)); }
 
     // ---------------------------------------------------------------- reading results
-    void avgStrategy(int id, float* out /*NC*nA*/) const { const PreNode& n = g.nodes[id]; int nA = n.nA; const double* A = &avg[off[n.di]]; const float* R = &reg[off[n.di]];
+    void avgStrategy(int id, float* out /*NC*nA*/) const { const PreNode& n = g.nodes[id]; int nA = n.nA; const double* A = &avg[off[n.di]]; const float* R = &reg[off[n.di]]; LockGuard lg(lockOf(n.di));
         for (int c = 0; c < NC; c++) { double s = 0; for (int a = 0; a < nA; a++) s += A[c * nA + a]; if (s > 0) for (int a = 0; a < nA; a++) out[c * nA + a] = (float)(A[c * nA + a] / s); else regretMatch(R + c * nA, nA, out + c * nA); } }
+    // a copy of one node's EV sums, safe to take while a solve is running
+    void nodeEv(int id, double* E /*NC*nA*/, double* En /*NC*/) const { const PreNode& n = g.nodes[id]; LockGuard lg(lockOf(n.di)); memcpy(E, &evs[off[n.di]], sizeof(double) * NC * n.nA); memcpy(En, &evn[(size_t)n.di * NC], sizeof(double) * NC); }
     // how often each class of the acting player gets to this node by his own earlier choices
     void ownReach(int id, int p, float* reach) const { for (int c = 0; c < NC; c++) reach[c] = 1; vector<pair<int, int>> path; for (int x = id; g.nodes[x].parent >= 0; x = g.nodes[x].parent) path.push_back({g.nodes[x].parent, g.nodes[x].pact});
         vector<float> sg(NC * MAXA); for (auto it = path.rbegin(); it != path.rend(); ++it) { const PreNode& n = g.nodes[it->first]; if (n.player != p) continue; avgStrategy(it->first, sg.data()); for (int c = 0; c < NC; c++) reach[c] *= sg[c * n.nA + it->second]; } }
@@ -837,7 +879,7 @@ struct Solver {
         for (int p = 0; p < N; p++) gain[p] = 0;
         function<void(int, vector<vector<float>>&, double)> rec = [&](int id, vector<vector<float>>& reach, double prob) {
             const PreNode& n = g.nodes[id]; if (n.type != T_DECIDE || prob < 1e-9) return; int nA = n.nA, p = n.player; vector<float> sg(NC * nA); avgStrategy(id, sg.data());
-            const double* E = &evs[off[n.di]]; const double* En = &evn[(size_t)n.di * NC]; double tot = 0, act[MAXA] = {0}, loss = 0;
+            vector<double> E(NC * MAXA), En(NC); nodeEv(id, E.data(), En.data()); double tot = 0, act[MAXA] = {0}, loss = 0;
             for (int c = 0; c < NC; c++) { double wgt = CLS_COMBOS[c] * reach[p][c]; tot += wgt; for (int a = 0; a < nA; a++) act[a] += wgt * sg[c * nA + a];
                 if (En[c] > 0 && wgt > 0) { double best = -1e30, cur = 0; for (int a = 0; a < nA; a++) { double e = E[c * nA + a] / En[c]; best = max(best, e); cur += sg[c * nA + a] * e; } loss += wgt * (best - cur); } }
             if (tot <= 0) return; gain[p] += prob * loss / 1326.0 * 100.0;
@@ -852,9 +894,10 @@ struct Solver {
         if (!n) { fseek(f, (long)(sizeof(float) * nb * nA), SEEK_CUR); for (int a = 0; a < nA; a++) loadPost(f); return nullptr; }
         if (fread(n->reg, sizeof(float), (size_t)nb * nA, f) != (size_t)nb * nA) return n; for (int a = 0; a < nA; a++) n->ch[a].store(loadPost(f)); return n; }
     bool save(const string& path, const string& cfgJson, bool withPost) const {
+        Paused hold(*this);   // every worker waits between two deals, so the file is one moment of the solve
         string tmp = path + ".tmp"; FILE* f = fopen(tmp.c_str(), "wb"); if (!f) return false;
         u32 magic = 0x50465332, len = (u32)cfgJson.size(); fwrite(&magic, 4, 1, f); fwrite(&len, 4, 1, f); fwrite(cfgJson.data(), 1, len, f);
-        u64 it = iters.load(); fwrite(&it, 8, 1, f); fwrite(&elapsed, 8, 1, f); fwrite(&avgWeight, 8, 1, f); u64 n = reg.size(); fwrite(&n, 8, 1, f);
+        u64 it = iters.load(); double el = elapsed.load(); fwrite(&it, 8, 1, f); fwrite(&el, 8, 1, f); fwrite(&avgWeight, 8, 1, f); u64 n = reg.size(); fwrite(&n, 8, 1, f);
         fwrite(reg.data(), 4, n, f); fwrite(avg.data(), 8, n, f); fwrite(evs.data(), 8, n, f); fwrite(evn.data(), 8, evn.size(), f);
         u8 wp = withPost ? 1 : 0; fwrite(&wp, 1, 1, f); if (withPost) for (auto& nd : g.nodes) if (nd.type == T_FLOP) savePost(f, nd.root.load());
         fclose(f); remove(path.c_str()); return rename(tmp.c_str(), path.c_str()) == 0;
@@ -863,7 +906,7 @@ struct Solver {
         if (ok) { cfgJson.resize(len); ok = fread(&cfgJson[0], 1, len, f) == len && fread(&it, 8, 1, f) == 1 && fread(&secs, 8, 1, f) == 1; } fclose(f); return ok; }
     // call after prepare() with the config stored in the file
     bool load(const string& path) { FILE* f = fopen(path.c_str(), "rb"); if (!f) return false; u32 magic, len; if (fread(&magic, 4, 1, f) != 1 || magic != 0x50465332 || fread(&len, 4, 1, f) != 1) { fclose(f); return false; } fseek(f, len, SEEK_CUR);
-        u64 it, n; bool ok = fread(&it, 8, 1, f) == 1 && fread(&elapsed, 8, 1, f) == 1 && fread(&avgWeight, 8, 1, f) == 1 && fread(&n, 8, 1, f) == 1 && n == reg.size();
+        u64 it, n; double el = 0; bool ok = fread(&it, 8, 1, f) == 1 && fread(&el, 8, 1, f) == 1 && fread(&avgWeight, 8, 1, f) == 1 && fread(&n, 8, 1, f) == 1 && n == reg.size(); if (ok) elapsed = el;
         if (ok) ok = fread(reg.data(), 4, n, f) == n && fread(avg.data(), 8, n, f) == n && fread(evs.data(), 8, n, f) == n && fread(evn.data(), 8, evn.size(), f) == evn.size();
         if (ok) { iters = it; u8 wp = 0; if (fread(&wp, 1, 1, f) == 1 && wp) for (auto& nd : g.nodes) if (nd.type == T_FLOP) nd.root.store(loadPost(f)); }
         fclose(f); return ok; }

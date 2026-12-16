@@ -80,7 +80,7 @@ int main(int argc, char** argv) {
         if (!resume.empty() && S.load(resume)) printf("resumed at %llu iterations\n", (unsigned long long)S.iters.load());
         u64 last = S.iters.load(); double lastT = S.elapsed, lastPrint = -100;
         S.run([&] { if (S.elapsed - lastPrint < 10) return; lastPrint = S.elapsed; u64 it = S.iters.load(); double g[MAXN]; S.deviationGain(g); double mx = 0; for (int p = 0; p < S.N; p++) mx = max(mx, g[p]);
-            printf("%7.0fs  %10llu deals  %7.0f/s  postflop %6.1f MB (%llu nodes)  gain %.2f bb/100\n", S.elapsed, (unsigned long long)it, (it - last) / max(1e-9, S.elapsed - lastT), S.postBytes.load() / 1048576.0, (unsigned long long)S.postNodes.load(), mx); fflush(stdout); last = it; lastT = S.elapsed; });
+            printf("%7.0fs  %10llu deals  %7.0f/s  postflop %6.1f MB (%llu nodes)  gain %.2f bb/100\n", S.elapsed.load(), (unsigned long long)it, (it - last) / max(1e-9, S.elapsed - lastT), S.postBytes.load() / 1048576.0, (unsigned long long)S.postNodes.load(), mx); fflush(stdout); last = it; lastT = S.elapsed; });
         S.save(out, cj, true); summary(S, 2); return 0; }
     if (cmd == "post") { // debug: current postflop strategy by hand group along one line; usage: pre post file.sol <preflop path> [postflop action indexes]
         string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) return 1; Solver S; S.cfg = configFromJson(parseJson(cj)); S.prepare(1, nullptr); S.load(argv[2]); string want = argc > 3 ? argv[3] : "";
@@ -93,6 +93,9 @@ int main(int argc, char** argv) {
             if (k == seq.size()) { for (int b = 0; b < nb; b++) { float sg[MAXA]; Solver::regretMatch(nd->reg + b * nA, nA, sg); printf("  group %2d:", b); for (int a = 0; a < nA; a++) printf(" %5.1f%%", 100 * sg[a]); printf("   regrets"); for (int a = 0; a < nA; a++) printf(" %10.3g", nd->reg[b * nA + a]); printf("\n"); } break; }
             int a = seq[k] - '0'; if (a < 0 || a >= nA) return 1; PNode* nx = nd->ch[a].load(); int res = S.applyPost(st, acts[a]); if (res) { printf("hand over (%d)\n", res); return 0; } nd = nx; }
         return 0; }
+    if (cmd == "gain") { // how far a saved solve is from settled: estimated gain per 100 hands from switching single preflop decisions
+        string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) { printf("cannot read %s\n", argv[2]); return 1; } Solver S; S.cfg = configFromJson(parseJson(cj)); S.cfg.memLimitMB = 0; S.prepare(1, nullptr); S.load(argv[2]);
+        double g[MAXN]; S.deviationGain(g); double mx = 0; for (int p = 0; p < S.N; p++) mx = max(mx, g[p]); printf("%llu deals  gain %.3f bb/100 (largest seat)\n", (unsigned long long)it, mx); return 0; }
     if (cmd == "show" || cmd == "dump") { string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) { printf("cannot read %s\n", argv[2]); return 1; } Solver S; S.cfg = configFromJson(parseJson(cj)); S.cfg.memLimitMB = 0; S.prepare(1, nullptr); S.load(argv[2]);
         int depth = argc > 3 ? atoi(argv[3]) : 99; if (cmd == "show") { printf("%llu deals, %.0f s\n", (unsigned long long)it, secs); summary(S, depth); } else dump(S, stdout, depth); return 0; }
     return 1;

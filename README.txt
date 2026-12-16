@@ -1,10 +1,23 @@
-PREFLOP SOLVER - desktop app (v1)
-=================================
+PREFLOP SOLVER - desktop app (v1.1)
+===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.1
+-----------
+- "Continue" now works after a solve has run out its time by itself.
+  In v1 it did nothing until you pressed Stop first.
+- Push or fold games no longer build or load the hand strength tables and
+  deal about twice as fast. Their results are unchanged.
+- Several workers no longer overwrite each other's work, and the file saved
+  every 10 minutes is now one exact moment of the solve.
+- The memory limit is kept exactly.
+- Solves saved by v1 open in v1.1.
+THREADING.txt has the details and the test results. The top of the page
+should say "v1.1".
 
 Start it
 --------
@@ -26,8 +39,9 @@ Your first solve
 2. Change anything you want (stack, ante, rake, limps). You can leave the
    rest alone.
 3. Pick how long to run and press Solve.
-   The very first solve spends about a minute building hand strength tables.
-   They are saved next to the program (preflop_tables.bin) and reused.
+   The very first solve of a game with flops spends about a minute building
+   hand strength tables. They are saved next to the program
+   (preflop_tables.bin) and reused. Push or fold games do not need them.
 4. The Solve tab shows progress. You can open the Results tab while it runs;
    the charts refresh by themselves and get better the longer it runs.
 

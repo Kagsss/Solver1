@@ -2,3 +2,7 @@ Build (Linux, for testing):   python3 tools/mkpage.py ui/index.html build/page.c
 Command-line tool:            g++ -O3 -march=native -std=c++17 -pthread src/main.cpp -o pre     (pre tree|solve|show|dump|chiptest|tabletest|squidtest)
 Windows programs:             pip install ziglang, then tools/package.sh
 All checks:                   tools/runtests.sh "<MonkerViewer ranges folder>"
+Threading checks:             g++ -O2 -g -fsanitize=thread -std=c++17 -pthread test/thread_stress.cpp -o st && ./st 4 15     (also without -fsanitize; add a third number for a memory limit in MB)
+                              g++ -O3 -std=c++17 -pthread test/memlimit_check.cpp -o ml && ./ml
+                              python3 tools/http_stress.py <app built with -fsanitize=thread> <folder with preflop_tables.bin>
+Same answers as before:       g++ -O3 -march=native -std=c++17 -pthread test/determinism.cpp -o det && ./det out_      (build a second copy with -DHEADER='"old/engine.h"' and compare the files with cmp)

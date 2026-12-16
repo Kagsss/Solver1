@@ -34,4 +34,8 @@ echo "{\"players\":6,\"stack\":100,\"limpMode\":0,\"coldCallMask\":8,\"anteType\
 echo "{\"players\":6,\"stack\":100,\"limpMode\":0,\"coldCallMask\":8,\"anteType\":1,\"ante\":0.25,\"flopTurnGroups\":12,\"riverGroups\":20,\"strongSplit\":3,\"threads\":2,\"maxIters\":$((DEALS/2))}" > m6ante.json
 ./pre solve m6bba.json m6bba.sol > /dev/null 2>&1; ./pre dump m6bba.sol 5 > m6bba.jsonl; ./pre solve m6ante.json m6ante.sol > /dev/null 2>&1; ./pre dump m6ante.sol 5 > m6ante.jsonl
 python3 -I $ROOT/tools/rfi.py "no ante=m6.jsonl" "BB ante 1bb=m6bba.jsonl" "0.25bb ante each=m6ante.jsonl" | tee -a $S
+say "10. Threading: checkpoints, counters, continue (4 workers); memory limit; the same under ThreadSanitizer"
+$CXX $ROOT/test/thread_stress.cpp -o st || exit 1; $CXX $ROOT/test/memlimit_check.cpp -o ml || exit 1; g++ -O2 -g -fsanitize=thread -std=c++17 -pthread -Wno-array-bounds $ROOT/test/thread_stress.cpp -o st_tsan || exit 1
+./st 4 4 | sed 's/^/   /' | tee -a $S; ./st 4 4 0.2 | sed 's/^/   /' | tee -a $S; ./ml | sed 's/^/   /' | tee -a $S
+./st_tsan 4 15 > tsan.log 2>&1; say "   ThreadSanitizer reports: $(grep -c 'WARNING: ThreadSanitizer' tsan.log) ($(tail -1 tsan.log))"
 say "done"
