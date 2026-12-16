@@ -317,7 +317,7 @@ struct Config {
     float allinThr = 0.67f, jamSPR = 1.2f;
     // side payments that depend on who wins the pot (squid, stand-up, bounties): bonus[w][i] is paid to seat i when seat w wins
     bool hasBonus = false; float bonus[MAXN][MAXN];
-    int threads = 1; int flushEvery = 32; double maxSeconds = 0; double maxIters = 0; double memLimitMB = 4000; u64 seed = 1;
+    int threads = 1; int flushEvery = 0 /* 0 = choose from the number of workers */; double maxSeconds = 0; double maxIters = 0; double memLimitMB = 4000; u64 seed = 1;
     Config() { for (int i = 0; i < MAXN; i++) stack[i] = 100; memset(bonus, 0, sizeof bonus); }
 };
 static vector<string> seatNames(int N, bool hu = true) {
@@ -350,7 +350,7 @@ static Config configFromJson(const JV& j) {
     // The table below assumes each later pot is equally likely to go to any seat (the same idea as ICM in tournaments).
     const JV* sq = j.get("squid"); if (sq && sq->t == JV::OBJ) { float X = (float)sq->num("value", 0); vector<float> have = sq->arr("have", {}); bool has[MAXN]; int m = 0; for (int p = 0; p < c.N; p++) { has[p] = p < (int)have.size() && have[p] != 0; if (!has[p]) m++; }
         if (X > 0 && m >= 2) { c.hasBonus = true; memset(c.bonus, 0, sizeof c.bonus); for (int w = 0; w < c.N; w++) if (!has[w]) for (int i = 0; i < c.N; i++) c.bonus[w][i] = i == w ? c.N * X / m : has[i] ? 0 : -c.N * X / (m * (m - 1.0f)); } }
-    c.threads = max(1, (int)j.num("threads", 1)); c.maxSeconds = j.num("maxSeconds", 0); c.maxIters = j.num("maxIters", 0); c.memLimitMB = j.num("memLimitMB", 4000); c.flushEvery = max(1, (int)j.num("flushEvery", 32)); c.seed = (u64)j.num("seed", 1);
+    c.threads = max(1, (int)j.num("threads", 1)); c.maxSeconds = j.num("maxSeconds", 0); c.maxIters = j.num("maxIters", 0); c.memLimitMB = j.num("memLimitMB", 4000); c.flushEvery = max(0, (int)j.num("flushEvery", 0)); c.seed = (u64)j.num("seed", 1);
     return c;
 }
 
@@ -504,7 +504,9 @@ struct PNode { atomic<PNode*> ch[MAXA]; float* reg; u8 nA, street; };
 // The nodes at the top of the tree are visited by every worker on every deal; without this they all
 // write to the same memory all the time and extra cores add almost nothing.
 struct WSlot { int di, nA; bool ev; float r[NC * MAXA], e[NC * MAXA], cn[NC]; };
-struct WBuf { enum { BITS = 9, S = 1 << BITS }; vector<WSlot> slot; vector<int> used; int since = 0; WBuf() : slot(S) { for (auto& x : slot) x.di = -1; used.reserve(S); } };
+struct PSlot { PNode* nd = nullptr; int n = 0; vector<float> d; };
+struct WBuf { enum { BITS = 9, S = 1 << BITS, PBITS = 12, PS = 1 << PBITS }; vector<WSlot> slot; vector<int> used; vector<PSlot> pslot; vector<int> pused; int since = 0;
+    WBuf() : slot(S), pslot(PS) { for (auto& x : slot) x.di = -1; used.reserve(S); pused.reserve(PS); } };
 
 struct Deal { int board[5]; int hole[MAXN][2]; int hidx[MAXN]; bool havePost; u32 rk[NH]; u8 bk[3][NH]; };
 
@@ -773,7 +775,11 @@ struct Solver {
                 case 5: dispatchPost<5>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
                 default: dispatchPost<6>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
             }
-            if (nd) { float w = cx.w; LockGuard lg(plock(nd)); for (int i = 0; i < nb * nA; i++) { float x = ldf(nd->reg + i); x += w * acc[i]; stf(nd->reg + i, x); } }
+            if (nd) { float w = cx.w; int n = nb * nA;
+                if (cx.wb) { WBuf& B = *cx.wb; int si = (int)((((u64)(size_t)nd >> 4) * 0x9E3779B97F4A7C15ull) >> (64 - WBuf::PBITS)); PSlot& sl = B.pslot[si];
+                    if (sl.nd != nd) { if (sl.nd) flushPSlot(sl); else B.pused.push_back(si); sl.nd = nd; sl.n = n; if ((int)sl.d.size() < n) sl.d.resize(n); memset(sl.d.data(), 0, sizeof(float) * n); }
+                    float* d = sl.d.data(); for (int i = 0; i < n; i++) d[i] += w * acc[i]; }
+                else { LockGuard lg(plock(nd)); for (int i = 0; i < n; i++) { float x = ldf(nd->reg + i); x += w * acc[i]; stf(nd->reg + i, x); } } }
             cx.ar.top = mark; return v;
         }
         // another player: one sampled action for the hand he was dealt
@@ -793,7 +799,9 @@ struct Solver {
         for (int c = 0; c < NC; c++) if (sl.cn[c] > 0) { float* r = R + c * nA; const float* d = sl.r + c * nA; for (int a = 0; a < nA; a++) { float x = ldf(r + a); x += d[a]; stf(r + a, x); } }
         if (sl.ev) { double* E = &evs[off[sl.di]]; double* En = &evn[(size_t)sl.di * NC]; for (int c = 0; c < NC; c++) if (sl.cn[c] > 0) { for (int a = 0; a < nA; a++) E[c * nA + a] += (double)sl.e[c * nA + a]; En[c] += (double)sl.cn[c]; } }
     }
-    void flushAll(WBuf& B) { for (int si : B.used) { WSlot& sl = B.slot[si]; if (sl.di >= 0) { flushSlot(sl); sl.di = -1; } } B.used.clear(); B.since = 0; }
+    void flushPSlot(PSlot& sl) { PNode* nd = sl.nd; const float* d = sl.d.data(); LockGuard lg(plock(nd)); for (int i = 0; i < sl.n; i++) { float x = ldf(nd->reg + i); x += d[i]; stf(nd->reg + i, x); } }
+    void flushAll(WBuf& B) { for (int si : B.used) { WSlot& sl = B.slot[si]; if (sl.di >= 0) { flushSlot(sl); sl.di = -1; } } B.used.clear();
+        for (int si : B.pused) { PSlot& sl = B.pslot[si]; if (sl.nd) { flushPSlot(sl); sl.nd = nullptr; } } B.pused.clear(); B.since = 0; }
     float* travPre(Ctx& cx, int id) {
         PreNode& n = g.nodes[id]; const PState& s = n.st; int me = cx.trav;
         if (n.type == T_FOLDWIN) { int w = __builtin_ctz((u32)(((1 << N) - 1) & ~s.folded)); if (w == me) return constant(cx, winAlone(w, s.bet, s.dead, s.ante, false)); return constant(cx, -(s.bet[me] + s.ante[me]) + cfg.bonus[w][me]); }
@@ -881,7 +889,9 @@ struct Solver {
             while (!quit.load(memory_order_relaxed) && !stopFlag.load(memory_order_relaxed)) {
                 if (pauseFlag.load(memory_order_relaxed)) { if (wb) flushAll(*wb); gatePark(); }   // a checkpoint must hold every finished deal
                 u64 it = iters.fetch_add(1, memory_order_relaxed); float w = (float)((double)(it + 1) / 1000.0); iteration(*cx, *d, w, true);
-                if (wb && ++wb->since >= cfg.flushEvery) flushAll(*wb);
+                // How long updates wait: long enough that workers rarely reload what another one just wrote (about 26 deals
+                // per worker), but never more than about 6% of the deals dealt so far, so the start of a solve is not held back.
+                if (wb) { u64 full = cfg.flushEvery > 0 ? (u64)cfg.flushEvery : (u64)min(512, 26 * T); u64 lim = min<u64>(full, 1 + it / (u64)(16 * T)); if ((u64)++wb->since >= lim) flushAll(*wb); }
             }
             if (wb) flushAll(*wb);
             gateLeave();
