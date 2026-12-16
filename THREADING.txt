@@ -80,3 +80,57 @@ Not verified
   below that point. It is not the same as a solve with enough memory.
 
 How to repeat the checks: BUILD.txt.
+
+CORE SCALING (v1.2, branch core-scaling, Dec 16 2026)
+=====================================================
+Measured on the laptop (andrew1, 20 cores, Windows) with v1.1, hands dealt a second:
+  6-max cash 100 bb, Standard:   1 core 5,900   2 cores 10,000   4 cores 11,800   8 cores 15,400   20 cores 24,100
+  Push or fold 15 bb (62 nodes): 1 core 35,700  4 cores 65,300   20 cores 79,500
+Twenty cores gave about 4 times one core (2.2 times in push or fold). v1 was the same (25,400 at 20 cores).
+Cause: the nodes at the top of the tree are used by every worker on every deal. Every worker took their
+locks and wrote their regrets and EV sums all the time, so the cores spent their time passing the same
+memory back and forth.
+
+What v1.2 changes
+- Regrets are read without a lock (ldf). Writers still lock, so no update is lost.
+- With more than one worker, a worker keeps its own updates to preflop nodes in a private buffer (WBuf,
+  512 nodes) and adds them to the shared tables every 32 deals ("flushEvery" in the config), before a
+  checkpoint, and when it stops. One worker writes straight to the tables exactly as before.
+- Postflop nodes no longer carry their own lock; they share 4,096 locks kept away from the nodes.
+Not changed: the game tree, betting options, buckets, dealing, arithmetic, file format.
+
+Tests (2-core Linux machine)
+- Same answers: one worker, fixed seed, 5,000 deals, 7 setups: checkpoints byte-identical to v1.1.
+- ThreadSanitizer, engine stress test, 4 workers, with and without a 0.2 MB memory limit: 0 reports.
+  Checkpoint-is-one-moment, counters and continue checks: all ok. Memory limit check, 40 limits: ok.
+- Accuracy with 16 workers (so updates wait longest), six-max against the Monker 2.5x pack, 4.6 million
+  hands: 4.4% of hands differ from Monker (v1.1: 4.3%), left to gain 0.22 bb/100 (v1.1: 0.24), and 1.8% of
+  hands differ from the v1.1 run, which is inside the 1.4 to 2.1% two runs always differ by.
+- Speed here: one worker the same within noise; two workers about 13% faster in push or fold.
+NOT YET MEASURED: the laptop at 20 cores. That is the number this change is for.
+
+v1.2 on the laptop, and v1.2b (Dec 16 2026, later the same day)
+- v1.2 at 20 cores: push or fold 116,700 hands a second (v1.1: 79,500); with "flushEvery" 512 about 162,000,
+  with 8192 no faster (141,000) and clearly worse convergence. Six-max cash 25,000 (v1.1: 24,100), and
+  25,700 with flushEvery 512: no gain, because in six-max the time is in postflop nodes, which v1.2 still
+  wrote directly.
+- v1.2b adds the same private buffers for postflop nodes (4,096 nodes per worker) and makes the wait
+  automatic: min(512, 26 x workers) deals, never more than about 6% of the deals so far.
+  One-worker results still byte-identical to v1.1 (7 setups); ThreadSanitizer 0 reports; other checks ok.
+- WARNING, measured on the 2-core machine with 16 workers (updates wait 416 deals per worker, 6,600 in
+  all): convergence per deal is worse. Left to gain after 1.2 / 2.5 / 4.0 million hands: 1.15 / 0.51 / 0.32
+  bb/100, against 0.6 / 0.35 / 0.25 without postflop buffering and a 32-deal wait. Against Monker it ends
+  the same (4.5% of hands differ). So a long wait costs roughly 1.3 to 2 times the deals; the default wait
+  must be chosen on the laptop by "left to gain after a fixed time", not by hands a second.
+NOT YET MEASURED: v1.2b on the laptop.
+
+Laptop results for v1.2b, and where the limit really is (Dec 16 2026)
+- v1.2b at 20 cores, six-max, 60 seconds, same seed: wait 32: 1.39 million hands, left to gain 0.93;
+  wait 512: 1.47 million, 1.36. v1.2 (wait 32, no postflop buffers): 1.58 million, 0.91.
+  Postflop buffering gave no speed and a long wait cost accuracy, so v1.2b was taken out again (reverted).
+- Five separate copies of the program, 4 workers each, running at once: 4,600 to 4,900 hands a second each,
+  about 24,000 in all. That is the same as one copy with 20 workers. One copy alone with 4 workers does
+  11,800. So in six-max the laptop itself tops out near 4 times one core, however the work is split;
+  the solver's own sharing is not what holds six-max back. (Push or fold was held back by sharing, and
+  v1.2 fixes that: 116,700 against 79,500.)
+- Next thing to check is the laptop: plugged in or not, Windows power mode, the maker's performance mode.

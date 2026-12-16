@@ -1,7 +1,7 @@
 #!/bin/bash
 # builds the Windows programs and the zip. usage: tools/package.sh
 set -e
-ROOT=$(cd "$(dirname "$0")/.." && pwd); cd $ROOT; V=v1.1; OUT=$ROOT/out/preflop-solver-$V; rm -rf $ROOT/out; mkdir -p $OUT/source
+ROOT=$(cd "$(dirname "$0")/.." && pwd); cd $ROOT; V=v1.2; OUT=$ROOT/out/preflop-solver-$V; rm -rf $ROOT/out; mkdir -p $OUT/source
 python3 tools/mkpage.py ui/index.html build/page.cpp
 for v in "haswell:PreflopSolver.exe" "x86_64:PreflopSolver_oldcpu.exe"; do python3 -m ziglang c++ -target x86_64-windows-gnu -mcpu=${v%%:*} -O3 -std=c++17 -static -s src/app.cpp build/page.cpp -lws2_32 -lshell32 -o $OUT/${v##*:}; done
 g++ -O3 -march=native -std=c++17 -pthread -Wno-array-bounds src/app.cpp build/page.cpp -o build/PreflopSolver

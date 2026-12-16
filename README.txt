@@ -1,10 +1,17 @@
-PREFLOP SOLVER - desktop app (v1.1)
+PREFLOP SOLVER - desktop app (v1.2)
 ===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.2
+-----------
+- Faster with many cores when the tree is small: push or fold went from 79,500 to 116,700 hands a
+  second on a 20-core laptop. Six-max cash is unchanged (about 25,000); there the laptop is the limit.
+- Results with one core are exactly the same as v1.1. Solves saved by v1 and v1.1 open in v1.2.
+THREADING.txt has the measurements. The top of the page should say "v1.2".
 
 New in v1.1
 -----------
