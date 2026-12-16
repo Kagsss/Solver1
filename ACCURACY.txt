@@ -34,35 +34,61 @@ hands.
 3. Six-max 100 bb against your Monker 2.5x pack
 -----------------------------------------------
 Same sizes, same rake (5%, 0.6 bb cap), a tree like the pack's (only the
-button and the big blind call opens). 4.6 million hands dealt, about 10
-minutes on 2 cores, Standard detail.
+button and the big blind call opens). 4.6 million hands dealt, about 7
+minutes on 2 cores, Standard detail. Numbers below are from the run of
+Dec 16 2026, made after the pack reader was corrected (see the note at the
+end of this section).
 
 First in:            UTG     HJ      CO      BTN     SB
     Monker           17.6    21.5    27.8    41.5    42.7
-    this solver      17.6    21.3    28.3    43.3    43.4
+    this solver      18.0    21.5    28.5    43.2    43.2
 
 Big blind facing an open (fold / call / 3-bet):
-    vs UTG    Monker 72.6 / 21.1 / 6.3      this solver 74.4 / 20.1 / 5.5
-    vs CO     Monker 66.4 / 23.4 / 10.1     this solver 66.1 / 24.5 / 9.4
-    vs BTN    Monker 55.9 / 29.4 / 14.7     this solver 53.0 / 33.4 / 13.6
-    vs SB     Monker 41.4 / 39.6 / 19.0     this solver 43.0 / 36.3 / 20.6
+    vs UTG    Monker 72.6 / 21.1 / 6.3      this solver 73.7 / 20.6 / 5.6
+    vs CO     Monker 66.4 / 23.4 / 10.1     this solver 65.7 / 25.0 / 9.3
+    vs BTN    Monker 55.9 / 29.4 / 14.7     this solver 53.1 / 33.4 / 13.5
+    vs SB     Monker 41.4 / 39.6 / 19.0     this solver 42.1 / 37.8 / 20.1
+
+Opener facing a 3-bet from the big blind (fold / call / 4-bet):
+    UTG       Monker 54.0 / 35.1 / 10.9     this solver 53.4 / 36.9 / 9.7
+    HJ        Monker 53.6 / 36.1 / 10.2     this solver 55.3 / 35.1 / 9.6
+    CO        Monker 54.8 / 33.9 / 11.3     this solver 56.2 / 33.1 / 10.7
+    BTN       Monker 54.4 / 34.4 / 11.2     this solver 54.6 / 34.4 / 11.0
+    SB        Monker 48.8 / 32.2 / 19.0     this solver 48.6 / 33.0 / 18.4
 
 Across all 471 spots the two trees share, weighted by how often each spot
-comes up: action frequencies differ by 1.0 point on average, and 4.4% of
+comes up: action frequencies differ by 0.9 points on average, and 4.3% of
 hands are played differently.
 
-How to read the 4.4%:
+How to read the 4.3%:
 - Two runs of this solver against each other differ on 1.4% to 2.1% of
   hands. Those are hands that are nearly break-even, where either play is
-  fine. So roughly 2 to 3 points of the 4.4 are real differences from Monker.
+  fine. So roughly 2 to 3 points of the 4.3 are real differences from Monker.
 - EVs line up as well. Examples (big blinds): UTG opening AA 9.9 in Monker,
   9.8 here; KK 5.35 and 5.25; BB 3-betting AA vs UTG 12.3 and 12.2.
-- Where it differs most: the opener facing a 3-bet folds about 5 points more
-  than Monker (54 to 56% against 49 to 52%), and a few suited wheel aces and
-  low suited connectors at the bottom of the UTG range are opened less often
-  than in the pack while hands like K6s and K7s are opened more.
+- Where it differs most: a few suited wheel aces and low suited connectors
+  at the bottom of the UTG range are opened less often than in the pack
+  while hands like K6s and K7s are opened more. (This line is from the
+  first run and was not rechecked on Dec 16.)
 - Monker is itself an approximation of the same kind, so the pack is a good
   yardstick but not the exact truth.
+
+Correction, Dec 16 2026: an earlier version of this file said the opener
+folds about 5 points more to a 3-bet than Monker (54 to 56% against 49 to
+52%). That was a mistake in tools/monker.py, not in the solver. The pack's
+files hold range weights (for each hand, fold + call + raise add up to how
+often the hand got there), and the reader treated them as strategies. That
+undercounted Monker's folds wherever the opener had hands it only opens
+some of the time. With the reader fixed, Monker's own figure is 54 to 55%
+and the two differ by 0.2 to 1.7 points, as the table above shows.
+
+Rake was checked the same day with two more runs of the same size:
+- No rake at all: the big blind defends far too wide (folds 41.8% to a
+  button open against Monker's 55.9%), and 5.5% of hands differ.
+- Rake taken from pots that end before the flop as well: the opener folds
+  56 to 57% to a 3-bet, a little further from Monker; 4.3% of hands differ.
+So 5% with a 0.6 bb cap and no rake before the flop is the right setting
+for this pack. Each of these is a single run.
 
 One thing that was fixed along the way: the first version sorted hands after
 the flop by strength against a random hand only. That undervalued suited

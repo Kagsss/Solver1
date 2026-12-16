@@ -22,6 +22,13 @@ def load(folder):
             parts = lines[i + 1].strip().split(';'); f = parts[0]; e = parts[1] if len(parts) > 1 and parts[1] else '0'
             k = cls_index(lines[i].strip()); freq[k] = float(f); ev[k] = float(e) / 2000.0
         nodes.setdefault(path, {})[act] = (freq, ev)
+    # The files hold range weights (the chance of getting here times the chance of the action),
+    # so the actions at a node add up to the reach of each hand. Turn them into strategies.
+    for acts in nodes.values():
+        tot = [sum(acts[x][0][k] for x in acts) for k in range(169)]
+        for x in acts:
+            f = acts[x][0]
+            for k in range(169): f[k] = f[k] / tot[k] if tot[k] > 1e-9 else 0.0
     return nodes
 if __name__ == '__main__':
     n = load(sys.argv[1]); print(len(n), 'decision points')
