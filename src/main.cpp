@@ -65,6 +65,25 @@ int main(int argc, char** argv) {
             vector<double> before; simulate(have, before);
             for (int w = 0; w < N; w++) { if (have[w]) continue; vector<int> h2 = have; h2[w] = 1; vector<double> after; simulate(h2, after); double sum = 0; for (int i = 0; i < N; i++) { worst = max(worst, fabs((after[i] - before[i]) - c.bonus[w][i]) / X); sum += c.bonus[w][i]; } worstSum = max(worstSum, fabs(sum)); break; } }
         printf("squid test: 40 random tables; largest gap between the value table and simulation %.3f of one squid; payments add to zero within %.5f\n", worst, worstSum); return worst < 0.05 && worstSum < 1e-3 ? 0 : 1; }
+    if (cmd == "squidtest2") { // the general squid table: vanilla must equal the old formula; progressive against a plain simulation
+        Rng r; r.seed(77); double worstV = 0; int nv = 0;
+        for (int N = 3; N <= 9; N++) for (int mask = 0; mask < (1 << N); mask++) { if (N - __builtin_popcount(mask) < 2) continue; double X = 1 + (mask % 7);
+            string hv; for (int p = 0; p < N; p++) hv += (p ? "," : "") + to_string(mask >> p & 1);
+            Config a = configFromJson(parseJson("{\"players\":" + to_string(N) + ",\"squid\":{\"value\":" + to_string(X) + ",\"have\":[" + hv + "]}}"));
+            Config b = configFromJson(parseJson("{\"players\":" + to_string(N) + ",\"squidGame\":{\"value\":" + to_string(X) + ",\"have\":[" + hv + "]}}"));
+            for (int w = 0; w < N; w++) for (int i = 0; i < N; i++) worstV = max(worstV, (double)fabs(a.bonus[w][i] - b.bonus[w][i]) / X); nv++; }
+        double worst = 0, worstSum = 0; int np = 0;
+        for (int t = 0; t < 60; t++) { SquidRules R; R.N = 3 + r.below(6); R.X = 1 + r.below(10); R.total = 2 + r.below(2 * R.N); R.cap = r.below(3) == 0 ? 0 : 1 + r.below(4); R.first = 1 + (r.below(4) == 0 ? 1 + r.below(2) : 0); R.rising = r.below(2);
+            SquidTable T(R); R = T.R; int N = R.N; vector<int> k(N, 0); int give = r.below(R.total); for (int q = 0; q < give; q++) { int w = r.below(N); if (T.award(k, w) > 0) k[w] += T.award(k, w); }
+            if (T.over(k)) continue; vector<vector<double>> d; T.deltas(k, d);
+            auto simulate = [&](const vector<int>& k0, vector<double>& out) { out.assign(N, 0); const int RUNS = 200000; for (int q = 0; q < RUNS; q++) { vector<int> x = k0; while (!T.over(x)) { int w = r.below(N); int a = T.award(x, w); if (a > 0) x[w] += a; }
+                    int zeros = 0; double pool = 0; for (int p = 0; p < N; p++) { if (!x[p]) zeros++; else pool += T.worth(x[p]); } for (int p = 0; p < N; p++) out[p] += x[p] ? R.X * T.worth(x[p]) * zeros : -R.X * pool; } for (int p = 0; p < N; p++) out[p] /= RUNS; };
+            vector<double> before, after; simulate(k, before); int w = r.below(N); while (T.award(k, w) <= 0) w = (w + 1) % N; vector<int> k2 = k; k2[w] += T.award(k, w); simulate(k2, after);
+            double scale = 0, sum = 0; for (int i = 0; i < N; i++) scale = max(scale, fabs(d[w][i])); scale = max(scale, R.X);
+            for (int i = 0; i < N; i++) { worst = max(worst, fabs((after[i] - before[i]) - d[w][i]) / scale); sum += d[w][i]; } worstSum = max(worstSum, fabs(sum)); np++; }
+        printf("squid test 2: vanilla, %d tables (3 to 9 players, every pattern of holders): largest difference from the old formula %.6f of one squid\n", nv, worstV);
+        printf("squid test 2: progressive, %d random rule sets and states: largest gap between the table and simulation %.3f of the biggest payment; payments add to zero within %.5f\n", np, worst, worstSum);
+        return worstV < 1e-4 && worst < 0.05 && worstSum < 1e-6 ? 0 : 1; }
     if (cmd == "tabletest") { // the stored flop and turn tables against a direct count on random boards
         if (!loadTables(argc > 2 ? argv[2] : "preflop_tables.bin")) { printf("no tables\n"); return 1; } Rng r; r.seed(5); double worstT = 0, worstF = 0; vector<u32> rk(NH); vector<float> hs(NH);
         for (int it = 0; it < 60; it++) { int b[5]; for (int i = 0; i < 4; i++) { again: b[i] = r.below(52); for (int j = 0; j < i; j++) if (b[j] == b[i]) goto again; }

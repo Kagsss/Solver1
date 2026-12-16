@@ -307,6 +307,7 @@ struct Config {
     float fbIP = 2.2f, fbOOP = 2.5f, fbCold = 2.35f;
     int maxRaises = 4; float allinFrac = 0.45f; float jamBelow = 0; bool pushFold = false;
     int limpMode = 1;          // 0 no open-limps, 1 small blind only, 2 everyone
+    bool bonusSplit = true;    // a split pot shares the winner-dependent bonus (false: a split pot pays no bonus, the squid stays in the middle)
     int maxCallers = 9;        // how many seats may call the same raise (the big blind may always call)
     int coldCallMask = 0x1FF;  // which seats may call a raise they have not put money in against (bit per seat)
     // postflop model
@@ -326,6 +327,15 @@ static vector<string> seatNames(int N, bool hu = true) {
     if (N <= 6) { static const char* six[6] = {"UTG", "HJ", "CO", "BTN", "SB", "BB"}; for (int i = 6 - N; i < 6; i++) r.push_back(six[i]); if (N < 6 && N >= 3) { } return r; }
     for (int i = 9 - N; i < 9; i++) r.push_back(all[i]); r[0] = "UTG"; if (N >= 8) r[1] = "UTG1"; if (N == 9) r[2] = "UTG2"; return r;
 }
+#include "squid.h"
+// "squidGame": the squid / stand-up side game, vanilla or progressive (rules in squid.h). Fills the bonus table.
+static void squidFromJson(Config& c, const JV& j) {
+    const JV* sq = j.get("squidGame"); if (!sq || sq->t != JV::OBJ) return; SquidRules R; R.N = c.N; R.X = sq->num("value", 0); if (R.X <= 0) return;
+    R.total = (int)sq->num("total", c.N - 1); R.cap = (int)sq->num("cap", 1); R.first = (int)sq->num("first", 1); R.rising = sq->num("rising", 0) != 0; R.total = max(1, min(R.total, 60));
+    vector<float> have = sq->arr("have", {}); vector<int> k(c.N, 0); SquidTable T(R); for (int p = 0; p < c.N; p++) k[p] = p < (int)have.size() ? max(0, min((int)have[p], T.R.cap)) : 0;
+    vector<vector<double>> d; T.deltas(k, d); bool any = false; for (int w = 0; w < c.N; w++) for (int i = 0; i < c.N; i++) { c.bonus[w][i] = (float)d[w][i]; if (d[w][i] != 0) any = true; }
+    c.hasBonus = any; c.bonusSplit = sq->num("chop", 0) != 0;
+}
 static Config configFromJson(const JV& j) {
     Config c; c.N = (int)j.num("players", 6); c.N = max(2, min(MAXN, c.N)); c.sb = (float)j.num("sb", 0.5); c.bb = (float)j.num("bb", 1);
     float st = (float)j.num("stack", 100); for (int i = 0; i < MAXN; i++) c.stack[i] = st;
@@ -339,6 +349,7 @@ static Config configFromJson(const JV& j) {
     c.maxRaises = (int)j.num("maxRaises", 4); c.allinFrac = (float)j.num("allinFrac", 0.45); c.jamBelow = (float)j.num("jamBelow", 0); c.pushFold = j.num("pushFold", 0) != 0;
     c.maxCallers = (int)j.num("maxCallers", 9);
     c.limpMode = (int)j.num("limpMode", 1); c.coldCallMask = (int)j.num("coldCallMask", 0x1FF);
+    squidFromJson(c, j);
     c.nE = max(2, min(60, (int)j.num("flopTurnGroups", 12))); c.nR = max(2, min(120, (int)j.num("riverGroups", 20))); c.spread = j.num("spread", 1) != 0; c.rel = max(1, min(4, (int)j.num("strongSplit", 1)));
     while (c.nE * (c.spread ? 2 : 1) * c.rel > 250) c.nE--; while (c.nR * c.rel > 250) c.nR--;
     c.bet2 = j.arr("bet2", c.bet2); c.raise2 = j.arr("raise2", c.raise2); c.cap2 = (int)j.num("cap2", c.cap2);
@@ -372,7 +383,7 @@ static float settleFor(const Config& cfg, int me, const float* cin, u32 alive, f
         int best = -1, cnt = 0; bool meIn = false;
         for (int j = 0; j < N; j++) if ((alive >> j & 1) && c[j] >= L) { if (best < 0 || rk[j] > best) { best = rk[j]; cnt = 1; meIn = j == me; } else if (rk[j] == best) { cnt++; if (j == me) meIn = true; } }
         pot += layer; if (meIn) mine += layer / cnt;
-        if (first && bonusOut && cfg.hasBonus) { float b = 0; for (int j = 0; j < N; j++) if ((alive >> j & 1) && c[j] >= L && rk[j] == best) b += cfg.bonus[j][me]; *bonusOut += b / cnt; }
+        if (first && bonusOut && cfg.hasBonus) { float b = 0; for (int j = 0; j < N; j++) if ((alive >> j & 1) && c[j] >= L && rk[j] == best) b += cfg.bonus[j][me]; if (cnt == 1 || cfg.bonusSplit) *bonusOut += b / cnt; }
         if (L > 0 || dead > 0) first = false; prev = L; }
     // chips above the highest live level from folded players cannot exist; the pot is complete here
     float rake = (flopSeen || !cfg.noFlopNoDrop) ? min(cfg.rakeCap, cfg.rakePct * pot) : 0;

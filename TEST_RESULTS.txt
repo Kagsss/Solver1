@@ -63,3 +63,11 @@ no ante                 17.6   21.3   28.3   43.3   43.4
 BB ante 1bb             21.8   26.2   35.6   51.3   53.3
 0.25bb ante each        23.4   29.3   38.0   54.7   57.1
 done
+
+Squid branch, Dec 16 2026 (run on the 2-core Linux machine; the numbers above are from the earlier full run)
+squid test 2: vanilla, 967 tables (3 to 9 players, every pattern of holders): largest difference from the old formula 0.000000 of one squid
+squid test 2: progressive, 59 random rule sets and states: largest gap between the table and simulation 0.021 of the biggest payment; payments add to zero within 0.00000
+6b. Squid, new setting, split pot gives no squid (same game as 6): largest difference in any spot: 3.0% of hands
+    the same with the split pot shared: 2.6%
+6c. Progressive squid, 4 players, 6 squids, no cap, rising payout, 4 bb: largest difference in the spots that are reached: 3.2% of hands
+Same answers as main without a squid and with the old squid setting: 7 of 7 files identical

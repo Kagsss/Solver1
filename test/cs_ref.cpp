@@ -14,7 +14,7 @@ static void payout(const PState& s, const u32* rank, double* util) {
     int low = 1 << 30; for (int p = 0; p < N; p++) if (alive >> p & 1) low = min(low, c[p]);
     award(s.dead, low);
     if (g.cfg.hasBonus) { u32 best = 0; int cnt = 0; for (int p = 0; p < N; p++) if (alive >> p & 1) { if (!cnt || rank[p] > best) { best = rank[p]; cnt = 1; } else if (rank[p] == best) cnt++; }
-        for (int w = 0; w < N; w++) if ((alive >> w & 1) && rank[w] == best) for (int p = 0; p < N; p++) util[p] += g.cfg.bonus[w][p] / cnt; }
+        for (int w = 0; w < N; w++) if ((alive >> w & 1) && rank[w] == best) if (cnt == 1 || g.cfg.bonusSplit) for (int p = 0; p < N; p++) util[p] += g.cfg.bonus[w][p] / cnt; }
     for (int lvl = 1; lvl <= mx; lvl++) { int n = 0; for (int p = 0; p < N; p++) if (c[p] >= lvl) n++; award((double)n / UNIT, lvl); }
 }
 static void walk(int id, const int* cls, const u32* rank, const double* reach, double* util, double w) {

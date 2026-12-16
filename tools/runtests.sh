@@ -10,7 +10,7 @@ S=SUMMARY.txt; : > $S
 say() { echo "$*" | tee -a $S; }
 say "1. Chip accounting"; ./pre chiptest 300000 | tee -a $S
 for c in '{"players":6}' '{"players":6,"limpMode":2,"anteType":2,"ante":1}' '{"players":6,"straddle":1}' '{"players":9,"coldCallMask":192,"maxCallers":2,"anteType":1,"ante":0.1}' '{"players":4,"stacks":[23,100,7.5,41],"anteType":3,"ante":1,"limpMode":2}' '{"players":2}'; do echo "$c" > t.json; ./pre tree t.json | grep "chip check" | sed "s|^|   $c  |" | tee -a $S; done
-say "2. Hand strength tables and squid value table"; ./pre tabletest preflop_tables.bin | tee -a $S; ./pre squidtest | tee -a $S
+say "2. Hand strength tables and squid value table"; ./pre tabletest preflop_tables.bin | tee -a $S; ./pre squidtest | tee -a $S; ./pre squidtest2 | tee -a $S
 say "3. Heads-up push/fold, 10 bb, against the reference solver"
 echo '{"players":2,"stack":10,"pushFold":1,"rakePct":0,"threads":2,"maxIters":3000000}' > pf10.json
 ./pfref 10 60 > pf10_ref.txt 2> pf10_ref.log; grep -E "evaluator|reference" pf10_ref.log | tee -a $S; ./pre solve pf10.json pf10.sol > /dev/null 2>&1; ./pre dump pf10.sol > pf10.jsonl; python3 -I $ROOT/tools/pfcompare.py pf10_ref.txt pf10.jsonl | tee -a $S
@@ -23,6 +23,12 @@ echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ant
 say "6. The same game with a 3 bb squid penalty (SB already has one)"
 echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"squid":{"value":3,"have":[0,1,0]},"threads":2,"maxIters":4000000}' > pf3sq.json
 ./csref pf3sq.json 6 > pf3sq_ref.jsonl; ./pre solve pf3sq.json pf3sq.sol > /dev/null 2>&1; ./pre dump pf3sq.sol > pf3sq.jsonl; python3 -I $ROOT/tools/refcompare.py pf3sq_ref.jsonl pf3sq.jsonl | tee -a $S
+say "6b. Squid, new setting: a split pot gives no squid (same game as 6)"
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"squidGame":{"value":3,"have":[0,1,0]},"threads":2,"maxIters":4000000}' > pf3sq2.json
+./csref pf3sq2.json 6 > pf3sq2_ref.jsonl; ./pre solve pf3sq2.json pf3sq2.sol > /dev/null 2>&1; ./pre dump pf3sq2.sol > pf3sq2.jsonl; python3 -I $ROOT/tools/refcompare.py pf3sq2_ref.jsonl pf3sq2.jsonl | tee -a $S
+say "6c. Progressive squid: 4 players, 6 squids, no cap, rising payout, 4 bb; BTN holds 1 and BB holds 2 (spots after an action nobody takes are not meaningful)"
+echo '{"players":4,"stacks":[20,14,9,25],"pushFold":1,"rakePct":0,"squidGame":{"value":4,"have":[0,1,0,2],"total":6,"cap":0,"rising":1},"threads":2,"maxIters":6000000}' > pf4prog.json
+./csref pf4prog.json 6 > pf4prog_ref.jsonl; ./pre solve pf4prog.json pf4prog.sol > /dev/null 2>&1; ./pre dump pf4prog.sol > pf4prog.jsonl; python3 -I $ROOT/tools/refcompare.py pf4prog_ref.jsonl pf4prog.jsonl | tee -a $S
 say "7. Stop and resume"
 echo '{"players":3,"stack":50,"threads":2,"maxIters":60000}' > r1.json; echo '{"players":3,"stack":50,"threads":2,"maxIters":120000}' > r2.json
 ./pre solve r1.json r.sol > /dev/null 2>&1; A=$(./pre show r.sol 0 | head -1); ./pre solve r2.json r.sol --resume > r2.log 2>&1; B=$(./pre show r.sol 0 | head -1); say "   after first run: $A; after resume: $B"; grep -c "resumed at" r2.log | sed 's/^/   resume message lines: /' | tee -a $S

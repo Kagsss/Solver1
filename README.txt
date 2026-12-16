@@ -126,11 +126,34 @@ What it is and is not
 - See ACCURACY.txt for how it compares with your Monker pack and with
   independent checks.
 
-Squid and stand-up games (groundwork only)
-------------------------------------------
-The engine can already add a payment that depends on who wins the pot, which
-is what squid and stand-up games need. It is not in the app screens yet. See
-ACCURACY.txt, "Squid".
+Squid and stand-up games
+------------------------
+Setup tab, "Squid or stand-up game" (under Antes and rake).
+
+- Penalty: bb per squid, or type the dollars per squid and the big blind in
+  dollars and it fills the bb in.
+- Vanilla: one squid each. Mark the seats that already have one. The last
+  player without a squid pays the penalty to every other player.
+- Progressive: set how many squids are in a round, the most one player can
+  hold (0 = no limit), how many the first pot is worth, and whether every
+  squid pays the same or each extra squid in a stack pays more (1, 3, 6,
+  10...). Type how many squids each seat holds. When the squids are gone,
+  every player with none pays every holder.
+- A pot won when everyone folds earns the squid (win and show). A split pot
+  gives nobody the squid unless you tick the box.
+- Entering a penalty switches limps on for every seat and the open size
+  from 2.5x to 2x (both can be changed back). "Allow all-in as a
+  raise size" adds a shove next to every normal raise, which these games
+  need at 100 bb.
+- Solve a whole set (vanilla): pick how many players are still without a
+  squid and press "Solve the set". It solves every way the squids can sit,
+  one after another, each for the time under "Run for", and saves each under
+  its own name. The page starts each next solve, so leave the page open. If
+  you press Stop, the set pauses; "Carry on with the set" moves to the next
+  one.
+
+What it assumes: later pots in the round are valued as equally likely to go
+to any player who can still take a squid. See ACCURACY.txt, "Squid".
 
 Files
 -----

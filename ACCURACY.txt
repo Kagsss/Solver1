@@ -116,25 +116,60 @@ A solve stopped at 60,227 hands and resumed carried on to 120,379. The app's
 Stop, Keep solving, Saved and Open buttons were driven in a real browser
 (headless Chrome) with no page errors.
 
-6. Squid / stand-up (experimental)
-----------------------------------
-What is built: a payment that depends on who wins the pot, and a value table
-for the plain game (win a pot and you are safe; the last seat pays the
-penalty to every other player).
-- The value table matches a simulation of 200,000 random games per state on
-  40 random tables, and its payments always add to zero.
-- In the three-player push/fold game above with a 3 bb penalty, all six
-  decision points agree with the second solver (largest gap 2.7% of hands).
-  The button jams 82% there, against 43% without the squid.
-What is not built yet:
-- The value table assumes every later pot is equally likely to go to any
-  seat. The better version uses the solver's own results for who wins pots,
-  solved from the last state backward.
-- Progressive rules (players collecting several squids, penalty per squid).
-  I need your exact rules for this: what ends a round, and what the loser
-  pays.
-- A split pot shares the squid credit between the winners.
-- No flop-game squid solve has been checked against anything outside.
+6. Squid / stand-up
+-------------------
+What is built (branch "squid", Dec 16 2026): vanilla and progressive rules,
+a payment that depends on who wins the pot, the app screen, and solving a set
+of vanilla states one after another. Rules are in README.txt and src/squid.h.
+
+Checked
+- Vanilla payout table: equal to the old formula on all 967 tables (3 to 9
+  players, every pattern of holders). The pot sizes it gives at a 5 bb squid
+  with 6 players (6, 7.5, 10, 15 bb between two players who both need one, as
+  squids are claimed) are the ones in the SquidSolver screenshots.
+- Progressive payout table: 59 random rule sets and states against a plain
+  simulation of random pot winners; largest gap 2.1% of the biggest payment,
+  which is the simulation's own noise. Payments add to zero. The simulation
+  uses the same reading of the rules as the table, so this checks the
+  arithmetic, not whether the rules match your game.
+- Solver against the second solver, push/fold:
+  vanilla, 3 players, 3 bb squid, split pot shares: largest gap 2.6% of hands
+  vanilla, same game, split pot gives no squid:      largest gap 3.0%
+  progressive, 4 players, 6 squids, no cap, rising payout, 4 bb, two seats
+  already holding: largest gap 3.2% in the spots that are reached. (Spots
+  that follow an action nobody takes show large gaps in the table; neither
+  solver's answer means anything there.)
+- Every game without a squid, and the old "squid" setting: results are
+  byte-identical to main (7 setups, test/determinism.cpp).
+- The app screen in a browser (tools/uitest4.js): dollars entry, limps and 2x
+  open switched on, a set of 4 states solved in a row and saved under their
+  own names, stop pauses the set, carry on, a progressive solve, reload.
+
+One flop-game run, not a check: 6-max 100 bb, 5 bb vanilla squid, start of
+the round, 2x open, limps everywhere, all-in offered; Quick detail, 2 cores,
+15 minutes, 4.9 million hands, left to gain 2.7 bb/100. Hands played first in:
+UTG 51%, HJ 58%, CO 71%, BTN 90%, SB 100%; almost all of it limps (UTG limps
+44%, raises 7%); nobody open-shoves except the small blind (4%). The same run
+with a 2.5x open: 49 / 57 / 69 / 89 / 100.
+Against the coaching notes for this spot (BTN 95 to 100%, CO about 44%, SB
+100%): button and small blind agree, the cutoff here is much looser. That gap
+is NOT explained. Candidates: the run is short and coarse; the notes may be
+for a different state or rule; the simple postflop model may let limpers keep
+too much of their equity in multiway pots. Do not trust the early-position
+charts until a long run has been compared with an outside squid solve.
+
+Not built / known limits
+- Later pots are valued as equally likely to go to any player who can still
+  take a squid. In vanilla this is what the perceived-ante calculators do. In
+  progressive it is rougher: a player holding three squids is treated the
+  same as one holding none. The better version uses the solver's own results
+  for who wins pots, solved from the last state backward.
+- A set is vanilla only, and the page runs it: the page has to stay open.
+  A solve stopped by hand counts as done when the set carries on.
+- Saved files are big. A 6-max tree with limps for every seat saves at about
+  1.1 GB a solve, so all 57 vanilla states of one penalty would be about
+  60 GB. A small strategy-only save is the fix and is not built.
+- The Windows program builds with these changes but was not run.
 
 7. Not checked
 --------------

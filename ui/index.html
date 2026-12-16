@@ -99,10 +99,20 @@ th{color:var(--dim);font-weight:500;font-size:12px}
     <div class="field"><label>Rake cap (bb)</label><input type="number" id="rakeCap" min="0" step="0.1"></div>
     <label class="chk"><input type="checkbox" id="nfnd"> No rake if no flop</label>
    </div>
-   <details style="margin-top:10px" id="squidBox"><summary>Squid or stand-up game (experimental)</summary>
-    <div class="row"><div class="field"><label>Penalty (bb to each player)</label><input type="number" id="squid" min="0" step="1"></div>
-    <div class="field" style="flex:1"><label>Seats that already won a pot this round</label><div class="chips" id="squidHave"></div></div></div>
-    <div class="small dim" style="margin-top:6px">Winning the pot gets a seat out of danger. When one seat is left, it pays the penalty to every other player. The solver assumes later pots are equally likely to go to any seat. Use "Limps: Everyone" for these games. 0 turns it off.</div>
+   <details style="margin-top:10px" id="squidBox"><summary>Squid or stand-up game</summary>
+    <div class="row"><div class="field"><label>Penalty (bb per squid)</label><input type="number" id="squid" min="0" step="0.5"></div>
+    <div class="field"><label>or $ per squid</label><input type="number" id="squidUsd" min="0" step="1"></div>
+    <div class="field"><label>Big blind $</label><input type="number" id="bbUsd" min="0" step="1"></div>
+    <div class="field"><label>Game</label><div class="chips" id="squidType"></div></div></div>
+    <div class="row" id="squidProg" style="margin-top:8px"><div class="field"><label>Squids in a round</label><input type="number" id="squidTotal" min="1" max="60" step="1"></div>
+    <div class="field"><label>Most one player can hold (0 = no limit)</label><input type="number" id="squidCap" min="0" step="1"></div>
+    <div class="field"><label>Squids for the first pot</label><input type="number" id="squidFirst" min="1" step="1"></div>
+    <div class="field"><label>What a stack of squids pays</label><div class="chips" id="squidRising"></div></div></div>
+    <div class="field" style="margin-top:8px"><label id="squidHaveLbl"></label><div class="chips" id="squidHave"></div><div class="row" id="squidCounts"></div></div>
+    <div class="row"><label class="chk"><input type="checkbox" id="squidJam"> Allow all-in as a raise size at any stack depth</label><label class="chk"><input type="checkbox" id="squidChop"> A split pot shares the squid (off: nobody gets it)</label></div>
+    <div class="small dim" id="squidInfo" style="margin-top:4px"></div>
+    <div id="squidSetBox" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><div class="field"><label>Solve a whole set: every way the squids can sit with this many players still without one</label><div class="chips" id="squidSet"></div></div>
+     <div class="row" style="align-items:center;margin-top:8px"><button class="btn" id="setGo">Solve the set</button><div id="setEst" class="small dim"></div></div></div>
    </details>
   </div>
  </div>
@@ -132,6 +142,7 @@ th{color:var(--dim);font-weight:500;font-size:12px}
 <div class="screen" id="solve">
  <div class="panel"><h2 id="solveTitle">Solve</h2><div id="solveMsg" style="margin-bottom:10px"></div><div class="bar"><div id="prog"></div></div>
   <div class="stats" id="stats"></div>
+  <div class="note small" id="queueBox" style="display:none;margin-top:12px"></div>
   <div class="row" style="margin-top:14px"><button class="btn warn" id="stopBtn">Stop and save</button><button class="btn" id="viewBtn">View results so far</button><button class="btn" id="moreBtn" style="display:none">Keep solving</button></div>
  </div>
  <div class="note small" id="solveNote">You can look at the results while it runs. The solve saves itself every 10 minutes and when it stops, so you can close this page; keep the black window open.</div>
@@ -161,7 +172,7 @@ const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>(
 const CORES=NATIVE?NATIVE.cores:4, MEM=NATIVE?NATIVE.memMB:8000;
 const RANKS="23456789TJQKA";
 const DEF={preset:"cash6",players:6,stack:100,stacks:[],sb:0.5,bb:1,straddle:false,anteType:0,ante:1,rakePct:5,rakeCap:0.6,nfnd:true,limp:1,callers:0,maxCallers:9,pushFold:false,
- openSize:2.5,sbOpen:3,bbIso:3.5,threeBetIP:3.4,threeBetOOP:4.4,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],detail:1,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
+ openSize:2.5,sbOpen:3,bbIso:3.5,threeBetIP:3.4,threeBetOOP:4.4,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],detail:1,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
 const PRESETS=[["cash6","6-max cash",{players:6,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
  ["ante6","6-max with ante",{players:6,stack:100,anteType:2,ante:1,straddle:false,limp:2,pushFold:false,maxCallers:3}],
  ["str6","6-max straddle",{players:6,stack:100,anteType:0,straddle:true,limp:1,pushFold:false,maxCallers:3}],
@@ -173,30 +184,58 @@ const ANTES=["None","Everyone pays","Big blind pays","Button pays"], LIMPS=["Off
 let ST=Object.assign({},DEF); try{const s=JSON.parse(localStorage.getItem("pre_setup1")||"null");if(s)ST=Object.assign(ST,s)}catch(e){}
 const save=()=>{try{localStorage.setItem("pre_setup1",JSON.stringify(ST))}catch(e){}};
 function seatNames(n){if(n==2)return["BTN","BB"];if(n<=6)return["UTG","HJ","CO","BTN","SB","BB"].slice(6-n);const a=["UTG","UTG1","UTG2","LJ","HJ","CO","BTN","SB","BB"].slice(9-n);a[0]="UTG";if(n>=8)a[1]="UTG1";if(n==9)a[2]="UTG2";return a}
-function autoName(){const p=PRESETS.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+ST.stack+"bb";if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=" squid "+ST.squid;if(ST.straddle)s+=" straddle";return s}
-function config(){const n=ST.players,nm=seatNames(n);let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=DETAILS[ST.detail];
- const c={name:ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
+// ---- squid / stand-up game
+function squidHave(){const n=ST.players,hv=[];for(let i=0;i<n;i++){const v=ST.squidHave[i];hv.push(ST.squidType==1?Math.max(0,Math.round(+v||0)):v?1:0)}return hv}
+function squidGame(hv){const g={value:ST.squid,have:hv||squidHave()};if(ST.squidChop)g.chop=1;if(ST.squidType==1){g.total=ST.squidTotal;g.cap=ST.squidCap;g.first=ST.squidFirst;g.rising=ST.squidRising?1:0}return g}
+// is the round still going in this state?
+function squidLive(g,n){if(!(g.value>0))return false;const sum=g.have.reduce((a,b)=>a+b,0);if(g.total===undefined)return g.have.filter(x=>!x).length>=2;const cap=g.cap>0?g.cap:g.total;return sum<Math.min(g.total,n*cap)&&g.have.some(x=>x<cap)}
+function squidLabel(hv){const nm=seatNames(ST.players),who=nm.map((p,i)=>hv[i]>0?p+(hv[i]>1?" x"+hv[i]:""):"").filter(x=>x);return(ST.squidType==1?" progressive squid ":" squid ")+ST.squid+(who.length?", "+who.join(" ")+" have":", start")}
+function autoName(hv){const p=PRESETS.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+ST.stack+"bb";if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=squidLabel(hv||squidHave());if(ST.straddle)s+=" straddle";return s}
+function config(hv){const n=ST.players,nm=seatNames(n);let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=DETAILS[ST.detail];
+ const c={name:hv?(ST.name?ST.name+" · ":"")+autoName(hv):ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
  limpMode:ST.limp,coldCallMask:mask,maxCallers:ST.maxCallers,pushFold:ST.pushFold?1:0,openSize:ST.openSize,sbOpen:ST.sbOpen,bbIso:ST.bbIso,threeBetIP:ST.threeBetIP,threeBetOOP:ST.threeBetOOP,threeBetBvB:ST.threeBetBvB,
  fourBetIP:ST.fourBetIP,fourBetOOP:ST.fourBetOOP,fourBetCold:ST.fourBetCold,flopTurnGroups:d[1],riverGroups:d[2],strongSplit:d[3],threads:ST.threads,maxSeconds:ST.runFor,memLimitMB:ST.memLimit,seed:Math.floor(Math.random()*1e9)+1};
- if(ST.squid>0){const hv=[];for(let i=0;i<n;i++)hv.push(ST.squidHave[i]?1:0);if(hv.filter(x=>!x).length>=2)c.squid={value:ST.squid,have:hv}}
+ if(ST.squid>0){const g=squidGame(hv);if(squidLive(g,n)){c.squidGame=g;if(ST.squidJam)c.jamBelow=100000}}
  const st=[];let any=false;for(let i=0;i<n;i++){const v=+ST.stacks[i];st.push(v>0?v:ST.stack);if(v>0&&v!=ST.stack)any=true}if(any)c.stacks=st;return c}
+// every pattern of holders with the chosen numbers of players still without a squid (plain game only), start of the round first
+function squidSetList(){const n=ST.players,out=[];for(let m=n;m>=2;m--){if(!ST.squidSet.includes(m))continue;for(let mask=0;mask<(1<<n);mask++){let h=0;const hv=[];for(let i=0;i<n;i++){hv.push(mask>>i&1);h+=mask>>i&1}if(n-h==m)out.push(hv)}}return out}
+function binom(n,k){let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return Math.round(r)}
+function squidNotes(){const n=ST.players,X=ST.squid,hv=squidHave();let t="";
+ if(!(X>0))t="0 turns it off. Win a pot and show it to take a squid; a pot won when everyone folds counts.";
+ else if(ST.squidType==0){const m=hv.filter(x=>!x).length;t=m<2?"The round is over in this state: only one player is left without a squid. Nothing is added to the pots.":"The last player without a squid pays "+X+" bb to each of the other "+(n-1)+". Right now that adds "+ +(n*X/(m-1)).toFixed(2)+" bb to a pot between two players who both need one, and "+ +(n*X/m).toFixed(2)+" bb for a player who needs one against a player who has one."}
+ else{const g=squidGame(hv),left=Math.min(g.total,n*(g.cap>0?g.cap:g.total))-hv.reduce((a,b)=>a+b,0);t=squidLive(g,n)?left+" squid"+(left==1?"":"s")+" left in the round. When they are gone, every player with none pays every holder "+X+" bb "+(ST.squidRising?"times 1, 3, 6, 10... for a stack of 1, 2, 3, 4 squids.":"for each squid that holder has."):"The round is over in this state. Nothing is added to the pots."}
+ if(X>0)t+=" Later pots are valued as equally likely to go to any player who can still take a squid.";$("squidInfo").textContent=t;
+ const cnt=squidSetList().length;$("setEst").textContent=ST.squidType==1?"":cnt?cnt+" solve"+(cnt==1?"":"s")+(ST.runFor>0?", "+dur(cnt*ST.runFor)+" in all, each saved under its own name.":". Choose a time under Run for first."):"Choose how many players are still without a squid."}
 function chips(id,items,cur,on){$(id).innerHTML=items.map((t,i)=>'<button class="chip'+(i==cur?" on":"")+'" data-i="'+i+'">'+esc(t)+"</button>").join("");$(id).onclick=e=>{const b=e.target.closest(".chip");if(b){on(+b.dataset.i);drawSetup()}}}
-const NUMS=["squid","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","openSize","sbOpen","bbIso","threeBetIP","threeBetOOP","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads"];
+const NUMS=["squid","squidTotal","squidCap","squidFirst","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","openSize","sbOpen","bbIso","threeBetIP","threeBetOOP","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads"];
 function drawSetup(){
- chips("presets",PRESETS.map(p=>p[1]),PRESETS.findIndex(p=>p[0]==ST.preset),i=>{ST.preset=PRESETS[i][0];Object.assign(ST,{callers:0,squid:0},PRESETS[i][2]);ST.stacks=[];ST.squidHave=[];ST.name=""});
- chips("players",[2,3,4,5,6,7,8,9],ST.players-2,i=>{ST.players=i+2;ST.preset="";ST.stacks=[];ST.squidHave=[]});
+ chips("presets",PRESETS.map(p=>p[1]),PRESETS.findIndex(p=>p[0]==ST.preset),i=>{ST.preset=PRESETS[i][0];Object.assign(ST,{callers:0,squid:0,squidUsd:0},PRESETS[i][2]);ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.name=""});
+ chips("players",[2,3,4,5,6,7,8,9],ST.players-2,i=>{ST.players=i+2;ST.preset="";ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.squidTotal=ST.players-1});
  chips("anteType",ANTES,ST.anteType,i=>{ST.anteType=i;ST.preset=""});
- {const nm=seatNames(ST.players);$("squidHave").innerHTML=nm.map((p,i)=>'<button class="chip'+(ST.squidHave[i]?" on":"")+'" data-i="'+i+'">'+p+"</button>").join("");$("squidHave").onclick=e=>{const b=e.target.closest(".chip");if(b){ST.squidHave[+b.dataset.i]=!ST.squidHave[+b.dataset.i];drawSetup()}};if(ST.squid>0)$("squidBox").open=true}
+ {const nm=seatNames(ST.players),prog=ST.squidType==1,hv=squidHave();
+  chips("squidType",["Vanilla","Progressive"],ST.squidType,i=>{if(ST.squidType!=i){ST.squidType=i;ST.squidHave=[];ST.squidSet=[]}});chips("squidRising",["The same for every squid","More for each extra squid"],ST.squidRising?1:0,i=>{ST.squidRising=i==1});
+  $("squidProg").style.display=prog?"":"none";$("squidHave").style.display=prog?"none":"";$("squidCounts").style.display=prog?"":"none";$("squidSetBox").style.display=prog?"none":"";
+  $("squidHaveLbl").textContent=prog?"Squids each seat holds now":"Seats that already have a squid this round";
+  $("squidHave").innerHTML=nm.map((p,i)=>'<button class="chip'+(hv[i]?" on":"")+'" data-i="'+i+'">'+p+"</button>").join("");$("squidHave").onclick=e=>{const b=e.target.closest(".chip");if(b){ST.squidHave[+b.dataset.i]=!ST.squidHave[+b.dataset.i];drawSetup()}};
+  $("squidCounts").innerHTML=nm.map((p,i)=>'<div class="field"><label>'+p+'</label><input type="number" data-sq="'+i+'" min="0" step="1" value="'+hv[i]+'"></div>').join("");
+  const ms=[];for(let m=ST.players;m>=2;m--)ms.push(m);$("squidSet").innerHTML=ms.map(m=>'<button class="chip'+(ST.squidSet.includes(m)?" on":"")+'" data-m="'+m+'">'+(m==ST.players?"Start of the round":m+" without")+" · "+binom(ST.players,m)+(binom(ST.players,m)==1?" solve":" solves")+"</button>").join("");
+  $("squidSet").onclick=e=>{const b=e.target.closest(".chip");if(b){const m=+b.dataset.m,k=ST.squidSet.indexOf(m);if(k>=0)ST.squidSet.splice(k,1);else ST.squidSet.push(m);drawSetup()}};
+  $("squidJam").checked=ST.squidJam;$("squidChop").checked=ST.squidChop;$("squidUsd").value=ST.squidUsd||"";$("bbUsd").value=ST.bbUsd||"";if(ST.squid>0)$("squidBox").open=true}
  chips("limp",LIMPS,ST.limp,i=>{ST.limp=i});chips("callers",CALLERS,ST.callers,i=>{ST.callers=i});
  chips("detail",DETAILS.map(d=>d[0]),ST.detail,i=>{ST.detail=i});chips("runFor",RUNS.map(r=>r[1]),RUNS.findIndex(r=>r[0]==ST.runFor),i=>{ST.runFor=RUNS[i][0]});
  for(const k of NUMS)$(k).value=ST[k];$("memLimit").value=ST.memLimit;$("straddle").checked=ST.straddle;$("nfnd").checked=ST.nfnd;$("pushFold").checked=ST.pushFold;$("name").value=ST.name;$("name").placeholder=autoName();
  $("ante").disabled=!ST.anteType;$("straddle").disabled=ST.players<3;
  const nm=seatNames(ST.players);$("stacks").innerHTML=nm.map((p,i)=>'<div class="field"><label>'+p+'</label><input type="number" data-seat="'+i+'" min="1" step="1" value="'+(ST.stacks[i]>0?ST.stacks[i]:ST.stack)+'"></div>').join("");
- save();estimate()}
-function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.name=$("name").value.trim();
+ squidNotes();save();estimate()}
+function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
+ if(ST.squidType==1)document.querySelectorAll("#squidCounts input").forEach(i=>{const v=parseFloat(i.value);ST.squidHave[+i.dataset.sq]=isFinite(v)&&v>0?Math.round(v):0});
  ST.threads=Math.max(1,Math.round(ST.threads));ST.maxCallers=Math.max(0,Math.round(ST.maxCallers));if($("stacksBox").open)document.querySelectorAll("#stacks input").forEach(i=>{const v=parseFloat(i.value);ST.stacks[+i.dataset.seat]=isFinite(v)&&v>0?v:0});else ST.stacks=[]}
 // typing in a box must not redraw the buttons: a redraw in the middle of a click would lose the click
-$("setup").addEventListener("change",e=>{if(e.target.matches("input")){if(e.target.id=="stack"){const v=parseFloat(e.target.value);if(isFinite(v)&&v>0){ST.stacks=[];document.querySelectorAll("#stacks input").forEach(i=>i.value=v)}}readSetup();$("name").placeholder=autoName();save();estimate()}});
+function markChips(id,cur){[...$(id).children].forEach((b,i)=>b.classList.toggle("on",i==cur))}
+$("setup").addEventListener("change",e=>{if(e.target.matches("input")){const was=ST.squid;
+ if(e.target.id=="squidUsd"||e.target.id=="bbUsd"){const u=parseFloat($("squidUsd").value),b=parseFloat($("bbUsd").value);ST.squidUsd=isFinite(u)&&u>0?u:0;ST.bbUsd=isFinite(b)&&b>0?b:0;if(ST.squidUsd&&ST.bbUsd)$("squid").value=+(ST.squidUsd/ST.bbUsd).toFixed(2)}
+ if(e.target.id=="squid"){ST.squidUsd=0;$("squidUsd").value=""}
+ if(e.target.id=="stack"){const v=parseFloat(e.target.value);if(isFinite(v)&&v>0){ST.stacks=[];document.querySelectorAll("#stacks input").forEach(i=>i.value=v)}}readSetup();if(!(was>0)&&ST.squid>0){if(ST.limp!=2){ST.limp=2;markChips("limp",2)}if(ST.openSize==2.5){ST.openSize=2;$("openSize").value=2}}$("name").placeholder=autoName();squidNotes();save();estimate()}});
 let estTimer=0,estOK=true;
 function estimate(){clearTimeout(estTimer);estTimer=setTimeout(async()=>{try{const r=await(await fetch("/estimate",{method:"POST",body:JSON.stringify(config())})).json();estOK=!r.tooBig&&r.preMB<ST.memLimit*0.8;
  if(r.tooBig)$("est").innerHTML='<span style="color:#ff8278">This tree is too big to solve. Lower "Most callers of one raise", choose "Button and blinds", or turn limps off.</span>';
@@ -205,12 +244,26 @@ function estimate(){clearTimeout(estTimer);estTimer=setTimeout(async()=>{try{con
 $("go").onclick=async()=>{readSetup();save();if(!estOK)return;if(S&&S.state==2&&!confirm("A solve is running. Stop it and start this one?"))return;
  const r=await fetch("/start",{method:"POST",body:JSON.stringify(config())});if(!r.ok){alert(await r.text());return}node=null;show("solve");poll()};
 
+// ---------------------------------------------------------------- a set of solves, one after another
+let Q=null;try{Q=JSON.parse(localStorage.getItem("pre_queue1")||"null")}catch(e){}if(Q)Q.busy=false;
+const saveQ=()=>{try{if(Q)localStorage.setItem("pre_queue1",JSON.stringify(Q));else localStorage.removeItem("pre_queue1")}catch(e){}};
+async function startNext(){if(!Q||Q.paused||Q.busy)return false;if(Q.i>=Q.items.length){Q=null;saveQ();return false}Q.busy=true;const c=Q.items[Q.i];let r=null;try{r=await fetch("/start",{method:"POST",body:JSON.stringify(c)})}catch(e){}Q.busy=false;
+ if(!r||!r.ok){Q.paused=true;Q.err=r?await r.text():"The solver program is not answering.";saveQ();return false}Q.cur=c.name;Q.i++;Q.err="";saveQ();node=null;return true}
+// called after every status check: when the solve this set started has finished, start the next one
+async function queueStep(){if(!Q||Q.paused||!S)return false;const st=S.state;if(st==1||st==2)return false;if(st==4){Q.paused=true;Q.err=S.error||"";saveQ();return false}
+ if(st==3&&Q.cur!==null&&S.name!==Q.cur){Q.paused=true;saveQ();return false}return startNext()}
+function drawQueue(){const b=$("queueBox");if(!Q){b.style.display="none";return}b.style.display="";const n=Q.items.length,run=S&&(S.state==1||S.state==2);
+ b.innerHTML="<b>Set: solve "+Math.min(Q.i,n)+" of "+n+".</b> "+(Q.paused?"Paused"+(Q.err?" ("+esc(Q.err)+")":"")+". "+(n-Q.i)+" not started.":"Keep this page open: it starts the next solve when this one finishes.")+' <button class="crumb" id="qGo" style="display:'+(Q.paused&&Q.i<n?"":"none")+'">Carry on with the set</button> <button class="crumb" id="qCancel">'+(Q.i<n?"Drop the rest of the set":"Close")+"</button>";
+ $("qGo").onclick=async()=>{if(run&&!confirm("A solve is running. Stop it and start the next one in the set?"))return;Q.paused=false;Q.cur=null;saveQ();await startNext();poll()};$("qCancel").onclick=()=>{Q=null;saveQ();drawQueue()}}
+$("setGo").onclick=async()=>{readSetup();save();const list=squidSetList();if(!(ST.squid>0)){alert("Enter a penalty first.");return}if(!list.length){alert("Choose how many players are still without a squid.");return}if(!(ST.runFor>0)){alert('Choose a time under "Run for". A set needs each solve to stop by itself.');return}if(!estOK)return;
+ if(S&&S.state==2&&!confirm("A solve is running. Stop it and start this set?"))return;Q={items:list.map(hv=>config(hv)),i:0,cur:null,paused:false,err:""};saveQ();await startNext();show("solve");poll()};
+
 // ---------------------------------------------------------------- tabs and status
 function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="res")openNode(node?node.id:0)}
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest(".tab");if(b)show(b.dataset.tab)};
 let S=null,pollT=0;
 const dur=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+" h "+m+" min":m?m+" min "+(s%60)+" s":s+" s"};
-async function poll(){clearTimeout(pollT);try{S=await(await fetch("/status")).json()}catch(e){S=null}drawSolve();if(S&&(S.state==1||S.state==2))pollT=setTimeout(poll,1500)}
+async function poll(){clearTimeout(pollT);try{S=await(await fetch("/status")).json()}catch(e){S=null}const next=await queueStep();drawSolve();drawQueue();if(next||S&&(S.state==1||S.state==2))pollT=setTimeout(poll,1500)}
 function drawSolve(){
  $("ver").textContent=(S?S.version:"")+" · "+CORES+" cores";
  if(!S){$("solveMsg").textContent="The solver program is not answering. Is the black window still open?";return}
@@ -225,7 +278,7 @@ function drawSolve(){
  $("stats").innerHTML=stat("Time solving",dur(S.elapsed))+stat("Hands dealt",(+S.deals).toLocaleString(),S.rate>0?Math.round(S.rate).toLocaleString()+" a second":"")+stat("Memory used",Math.round(S.memMB).toLocaleString()+" MB",S.memFull?"Limit reached: new postflop spots are no longer stored":"")
   +stat("Left to gain",S.gain.toFixed(2)+" bb/100","What one seat could still win by changing single decisions. Lower is better; it falls the longer it runs.");
  if(document.querySelector("#res.on")&&st==2&&node&&Date.now()-lastNode>8000)openNode(node.id)}
-$("stopBtn").onclick=async()=>{$("solveMsg").textContent="Stopping and saving...";await fetch("/stop",{method:"POST"});poll()};
+$("stopBtn").onclick=async()=>{if(Q&&!Q.paused){Q.paused=true;saveQ()}$("solveMsg").textContent="Stopping and saving...";await fetch("/stop",{method:"POST"});poll()};
 $("viewBtn").onclick=()=>show("res");
 $("moreBtn").onclick=async()=>{const m=prompt("Keep solving for how many minutes? (0 = until you stop it)","60");if(m===null)return;const r=await fetch("/resume?secs="+Math.max(0,Math.round(parseFloat(m)*60)||0)+"&threads="+ST.threads,{method:"POST"});if(!r.ok)alert(await r.text());poll()};
 
