@@ -322,12 +322,16 @@ struct Config {
     // tournament prize money (ICM): a hand is worth the change in each seat's share of the prize pool, not the chips won.
     // payouts[k] is the prize for place k+1. The seats at this table are every player left in the tournament.
     bool icm = false; vector<float> payouts;
+    // knockout bounties, on top of the prizes (same money units as the prizes). koHead[j]: the bounty on seat j's head.
+    // koCash: the part of a head paid out to whoever busts it (1 = plain knockout or mystery bounty, 0.5 = progressive:
+    // the rest moves onto the winner's own head). koPool: all bounty money still to be won, at this table or later.
+    bool ko = false; float koHead[MAXN]; float koCash = 1; float koPool = 0;
     // several raise sizes offered at once (empty = the single sizes above). Opens are x the big blind for every seat that
     // raises first in; 3-bets are x the raise, by position after the flop. All-in is offered too up to jamBelow.
     vector<float> openSizes, tbIPs, tbOOPs;
     bool checkDown = false;    // nobody bets after the flop: every hand that sees one goes to showdown
     int threads = 1; int flushEvery = 32; double maxSeconds = 0; double maxIters = 0; double memLimitMB = 4000; u64 seed = 1;
-    Config() { for (int i = 0; i < MAXN; i++) stack[i] = 100; memset(bonus, 0, sizeof bonus); }
+    Config() { for (int i = 0; i < MAXN; i++) { stack[i] = 100; koHead[i] = 0; } memset(bonus, 0, sizeof bonus); }
 };
 static vector<string> seatNames(int N, bool hu = true) {
     static const char* all[9] = {"UTG", "UTG1", "UTG2", "LJ", "HJ", "CO", "BTN", "SB", "BB"};
@@ -374,6 +378,18 @@ static Config configFromJson(const JV& j) {
     // tournament prizes: "icm":{"payouts":[50,30,20]}. No rake in a tournament.
     const JV* ic = j.get("icm"); if (ic && ic->t == JV::OBJ) { vector<float> pz = ic->arr("payouts", {}); while (!pz.empty() && pz.back() <= 0) pz.pop_back(); if ((int)pz.size() > c.N) pz.resize(c.N);
         float tot = 0; bool ok = !pz.empty(); for (float x : pz) { if (x < 0) ok = false; tot += x; } if (ok && tot > 0) { c.icm = true; c.payouts = pz; c.rakePct = 0; c.rakeCap = 0; } }
+    // bounties: "bounty":{"type":"ko"|"pko"|"mystery", ...}. Only read together with prizes.
+    //   ko / pko:  "heads":[...] one per seat, or "head":x for all;  pko also "cashShare" (0.5)
+    //   mystery:   "envelopes":[[value,count],...] still in the pool, or "average":x,"count":n;  "live":0 before the bounty stage starts
+    //   any type:  "pool":x  all bounty money still to be won, when that is more than what sits at this table
+    const JV* bo = j.get("bounty"); if (c.icm && bo && bo->t == JV::OBJ) { const JV* ty = bo->get("type"); string t = ty && ty->t == JV::STR ? ty->s : "ko"; double pool = 0;
+        if (t == "mystery") { double sum = 0, cnt = 0; const JV* en = bo->get("envelopes");
+            if (en && en->t == JV::ARR) for (auto& e : en->a) { if (e.t == JV::ARR && e.a.size() >= 2 && e.a[0].n > 0 && e.a[1].n > 0) { sum += e.a[0].n * e.a[1].n; cnt += e.a[1].n; } }
+            if (cnt <= 0) { double av = bo->num("average", 0), k = bo->num("count", 0); if (av > 0 && k > 0) { sum = av * k; cnt = k; } }
+            if (cnt > 0) { bool live = bo->num("live", 1) != 0; for (int i = 0; i < c.N; i++) c.koHead[i] = live ? (float)(sum / cnt) : 0; c.koCash = 1; pool = sum; } }
+        else { float h = (float)bo->num("head", 0); vector<float> hs = bo->arr("heads", {}); for (int i = 0; i < c.N; i++) { c.koHead[i] = i < (int)hs.size() ? max(0.f, hs[i]) : max(0.f, h); pool += c.koHead[i]; }
+            c.koCash = t == "pko" ? (float)min(1.0, max(0.0, bo->num("cashShare", 0.5))) : 1; }
+        pool = max(pool, bo->num("pool", 0)); if (pool > 0) { c.ko = true; c.koPool = (float)pool; } }
     c.threads = max(1, (int)j.num("threads", 1)); c.maxSeconds = j.num("maxSeconds", 0); c.maxIters = j.num("maxIters", 0); c.memLimitMB = j.num("memLimitMB", 4000); c.flushEvery = max(1, (int)j.num("flushEvery", 32)); c.seed = (u64)j.num("seed", 1);
     return c;
 }
@@ -397,6 +413,29 @@ static void icmAfterHand(const Config& cfg, const double* endStack, double* eq) 
     int np = (int)cfg.payouts.size(); icmShares(ls, nl, cfg.payouts.data(), np, le); for (int k = 0; k < nl; k++) eq[live[k]] = le[k];
     sort(out, out + no, [&](int a, int b) { return cfg.stack[a] > cfg.stack[b]; });
     for (int a = 0; a < no;) { int b = a; while (b < no && cfg.stack[out[b]] == cfg.stack[out[a]]) b++; double sum = 0; for (int k = a; k < b; k++) { int place = nl + k; if (place < np) sum += cfg.payouts[place]; } for (int k = a; k < b; k++) eq[out[k]] = sum / (b - a); a = b; }
+}
+
+// ================================================================ knockout bounties
+// A seat is knocked out when it was in at the showdown and has no chips afterwards. Its bounty goes to whoever won its
+// last chips: the best hand among the seats that put in at least as much (shared if they tie). cash[i] is what seat i
+// is paid in this hand. Returns the bounty money paid out.
+static double koCashOut(const Config& cfg, const float* contrib, u32 alive, const int* rk, const double* endStack, double* cash) {
+    int N = cfg.N; double paid = 0; for (int i = 0; i < N; i++) cash[i] = 0;
+    for (int j = 0; j < N; j++) { if (!(alive >> j & 1) || endStack[j] > 1e-4 || cfg.koHead[j] <= 0) continue;
+        int best = -1, cnt = 0; for (int i = 0; i < N; i++) if (i != j && (alive >> i & 1) && contrib[i] >= contrib[j] - 1e-6f) { if (rk[i] > best) { best = rk[i]; cnt = 1; } else if (rk[i] == best) cnt++; }
+        if (cnt == 0) continue; double b = (double)cfg.koHead[j] * cfg.koCash;
+        for (int i = 0; i < N; i++) if (i != j && (alive >> i & 1) && contrib[i] >= contrib[j] - 1e-6f && rk[i] == best) cash[i] += b / cnt;
+        paid += b; }
+    return paid;
+}
+// Bounty money not paid in this hand is still to be won: every seat is credited its share of the chips times that money.
+static void koFuture(const Config& cfg, const double* stack, double pool, double* eq) {
+    double T = 0; for (int j = 0; j < cfg.N; j++) T += max(stack[j], 0.0); if (T <= 0 || pool <= 0) return; for (int j = 0; j < cfg.N; j++) eq[j] += max(stack[j], 0.0) / T * pool;
+}
+// What every seat's stack is worth before the hand: prize share plus share of the bounty money. Returns all the money in play.
+static double tourneyStart(const Config& cfg, double* eq) {
+    double st[MAXN], tot = 0; for (int j = 0; j < cfg.N; j++) st[j] = cfg.stack[j]; icmAfterHand(cfg, st, eq); for (float x : cfg.payouts) tot += x;
+    if (cfg.ko) { koFuture(cfg, st, cfg.koPool, eq); tot += cfg.koPool; } return tot;
 }
 
 // ================================================================ chips: who gets what when a pot ends
@@ -714,13 +753,17 @@ struct Solver {
 
     // ---- tournament prizes: what a finished hand is worth to seat `me`, in percent of the prize pool, counted from the start of the hand
     double icmStart[MAXN]; double icmScale = 0;   // prize share of every seat before the hand; 100 / prize pool
-    void icmPrepare() { if (!cfg.icm) return; double st[MAXN], tot = 0; for (int j = 0; j < N; j++) st[j] = cfg.stack[j]; icmAfterHand(cfg, st, icmStart); for (float x : cfg.payouts) tot += x; icmScale = 100.0 / tot; }
+    void icmPrepare() { if (!cfg.icm) return; icmScale = 100.0 / tourneyStart(cfg, icmStart); }
     // rk: hand strength of every seat still in (higher wins). The answer for a set of final stacks is kept, because the same ones come up again and again.
     float icmValue(Ctx& cx, int me, const float* contrib, u32 alive, float dead, const float* ante, const int* rk, bool flopSeen) const {
         double end[MAXN]; u64 key = 1469598103934665603ull;
         for (int j = 0; j < N; j++) { end[j] = (double)cfg.stack[j] - contrib[j] - ante[j] + settleFor(cfg, j, contrib, alive, dead, rk, flopSeen, nullptr); if (end[j] < 0) end[j] = 0; key = (key ^ (u64)llround(end[j] * 2000.0)) * 1099511628211ull; }
+        double cash[MAXN], paid = 0;
+        if (cfg.ko) { paid = koCashOut(cfg, contrib, alive, rk, end, cash); if (paid > 0) for (int j = 0; j < N; j++) key = (key ^ (u64)llround(cash[j] * 4000.0)) * 1099511628211ull; }
         auto it = cx.icmSeen.find(key); if (it != cx.icmSeen.end()) return it->second[me];
-        double eq[MAXN]; icmAfterHand(cfg, end, eq); array<float, MAXN> v; for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0;
+        double eq[MAXN]; icmAfterHand(cfg, end, eq);
+        if (cfg.ko) { koFuture(cfg, end, cfg.koPool - paid, eq); if (paid > 0) for (int j = 0; j < N; j++) eq[j] += cash[j]; }
+        array<float, MAXN> v; for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0;
         if (cx.icmSeen.size() > 300000) cx.icmSeen.clear(); cx.icmSeen.emplace(key, v); return v[me];
     }
     // everyone but seat w has folded

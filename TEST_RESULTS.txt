@@ -187,3 +187,53 @@ squid test 2: progressive, 59 random rule sets and states: largest gap between t
     the same with the split pot shared: 2.6%
 6c. Progressive squid, 4 players, 6 squids, no cap, rising payout, 4 bb: largest difference in the spots that are reached: 3.2% of hands
 Same answers as main without a squid and with the old squid setting: 7 of 7 files identical
+
+13. Knockout bounties (same reference solver, with its own bounty code)
+   three players 15 / 8 / 12, prizes 50/30/20, knockout 10 on every head
+line     seat  reference                      solver                         hands differ
+(start)  0     F 36.9 A 63.1                  F 35.6 A 64.4                    2.0%
+A        1     F 77.8 C 22.2                  F 77.7 C 22.3                    1.1%
+F        1     F 39.5 A 60.5                  F 39.3 A 60.7                    3.1%
+AC       2     F 68.3 C 31.7                  F 68.2 C 31.8                    1.9%
+AF       2     F 66.6 C 33.4                  F 66.4 C 33.6                    0.4%
+FA       2     F 41.7 C 58.3                  F 42.1 C 57.9                    1.6%
+largest difference in any spot: 3.1% of hands
+weighted by how often each spot comes up: 1.6% of hands played differently
+   bubble: four players 9 / 6 / 20 / 12, prizes 50/30/20, progressive knockout with heads 8 / 20 / 5 / 12
+line     seat  reference                      solver                         hands differ
+(start)  0     F 74.5 A 25.5                  F 74.1 A 25.9                    2.9%
+A        1     F 93.4 C  6.6                  F 93.1 C  6.9                    0.2%
+F        1     F 79.3 A 20.7                  F 79.0 A 21.0                    1.1%
+AC       2     F 83.6 C  8.0 A  8.3           F 86.4 C  5.9 A  7.6             8.7%
+AF       2     F 84.4 C  5.3 A 10.3           F 84.1 C  4.4 A 11.5             3.8%
+FA       2     F 68.5 C 11.1 A 20.3           F 69.7 C 10.2 A 20.1             6.2%
+FF       2     F  0.0 A 100.0                 F  0.0 A 100.0                   0.0%
+ACA      3     F 86.0 C 14.0                  F 92.0 C  8.0                    8.9%
+ACC      3     F 77.4 C 11.7 A 10.9           F 86.0 C  7.8 A  6.2            17.4%
+ACF      3     F 87.4 C 12.6                  F 87.0 C 13.0                    3.4%
+AFA      3     F 94.6 C  5.4                  F 94.5 C  5.5                    0.4%
+AFC      3     F 92.9 C  4.3 A  2.8           F 93.0 C  3.2 A  3.9             2.1%
+AFF      3     F 87.0 C 13.0                  F 87.3 C 12.7                    0.7%
+FAA      3     F 88.5 C 11.5                  F 89.3 C 10.7                    1.8%
+FAC      3     F 70.4 C 18.1 A 11.6           F 70.0 C 17.9 A 12.1             9.8%
+FAF      3     F 62.6 C 37.4                  F 63.7 C 36.3                    3.9%
+FFA      3     F 76.9 C 23.1                  F 77.1 C 22.9                    0.8%
+ACCA     2     F  0.0 C 100.0                 F  0.0 C 100.0                   0.0%
+AFCA     2     F  0.0 C 100.0                 F  0.0 C 100.0                   0.0%
+FACA     2     F  0.0 C 100.0                 F  0.0 C 100.0                   0.0%
+largest difference in any spot: 17.4% of hands
+weighted by how often each spot comes up: 1.8% of hands played differently
+   three players 15 / 8 / 12, prizes 50/30/20, mystery bounty with envelopes 5 x 6, 20 x 2, 100 x 1
+line     seat  reference                      solver                         hands differ
+(start)  0     F 45.9 A 54.1                  F 46.5 A 53.5                    0.9%
+A        1     F 67.7 C 32.3                  F 67.9 C 32.1                    0.8%
+F        1     F 33.9 A 66.1                  F 34.4 A 65.6                    1.8%
+AC       2     F 65.6 C 34.4                  F 65.6 C 34.4                    3.0%
+AF       2     F 63.9 C 36.1                  F 64.0 C 36.0                    0.5%
+FA       2     F 39.0 C 61.0                  F 39.6 C 60.4                    1.2%
+largest difference in any spot: 3.0% of hands
+weighted by how often each spot comes up: 1.1% of hands played differently
+   how much the knockout changes play: plain prizes against knockout 10 per head (both from the reference solver)
+   largest difference in any spot: 20.1% of hands
+   weighted by how often each spot comes up: 11.6% of hands played differently
+   games without bounties: test/determinism.cpp writes the same ten files as v1.3, byte for byte

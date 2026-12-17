@@ -1,10 +1,31 @@
-PREFLOP SOLVER - desktop app (v1.3)
+PREFLOP SOLVER - desktop app (v1.4)
 ===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.4: satellites and bounties
+------------------------------------
+- Satellites: under Tournament, type how many seats are to be won in "Satellite: seats to be won". It fills that many
+  equal prizes. There is a quick start too (Satellite, 6 left, 3 seats).
+- Bounties: a new Bounties box under Tournament, with three kinds.
+  Knockout: type the bounty on each head (one number for everyone, or one per seat). Busting a seat pays all of it.
+  Progressive: the same, plus the share paid out (50% unless you change it). The rest moves onto the winner's head.
+  Mystery: type the envelopes still in the pool as value x count (50 x 12, 200 x 3, 1000 x 1). A knockout is worth
+  the average envelope. Untick "Bounties are live now" for the stage before the bounties start.
+- Use the same money units for bounties as for the prizes (both in dollars, or both in buy-ins).
+- How bounties are valued: a seat's worth is its prize share (ICM) plus its share of the bounty money. Bounty money
+  not paid in the hand is split in proportion to chips, the usual simple model. A bounty goes to whoever wins the
+  busted seat's last chips; hands that tie share it. Nobody wins a bounty unless they had the seat covered.
+- Limits: as before, the seats at the table are every player left. In a progressive knockout, who carries which
+  head after the hand is not tracked beyond the total, and the winner keeping their own bounty is not modelled.
+- With bounties, EV and the seat percentages are in percent of the prize and bounty money together.
+- Games without bounties are valued exactly as in v1.3 (cash games give the same files byte for byte; tournament
+  solves differ from run to run by a fraction of a percent, as they did before).
+- Bounty solves run about 30% slower than the same table without bounties.
+The top of the page should say "v1.4". source\TEST_RESULTS.txt section 13 has the checks.
 
 New in v1.3: tournaments (ICM), squid games, charts
 --------------------------------------------------
@@ -28,7 +49,7 @@ New in v1.3: tournaments (ICM), squid games, charts
   of a satellite). Players at other tables are not modelled yet.
 - A seat that loses all its chips is out. Two seats out in the same hand: the bigger starting stack finishes higher.
 - No rake in tournaments. Games set up the way v1.2 allowed give exactly the same answers as v1.2.
-The top of the page should say "v1.3". source\TEST_RESULTS.txt sections 11 and 12 have the checks.
+source\TEST_RESULTS.txt sections 11 and 12 have the checks.
 
 New in v1.2
 -----------

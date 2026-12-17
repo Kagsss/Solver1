@@ -9,6 +9,9 @@ static string readFile(const string& p) { FILE* f = fopen(p.c_str(), "rb"); if (
 static Game g; static int N; static vector<vector<double>> R, A;
 static const int UNIT = 20;   // chips are counted in 1/20 of a big blind
 static vector<double> PRIZE;
+// knockout bounties, read from the setup file by this program itself: money on each head, the part of a head paid in
+// cash, and all bounty money still to be won
+static vector<double> HEAD; static double CASHPART = 1, BPOOL = 0;
 
 // every finishing order: pick who takes the next place, in proportion to chips, then go on with the rest
 static void orders(vector<double>& chips, vector<char>& placed, int place, double prob, vector<double>& money) {
@@ -45,7 +48,14 @@ static void payoutSlow(const PState& s, const u32* rank, double* util) {
     award(s.dead, low);
     for (int lvl = 1; lvl <= mx; lvl++) { int n = 0; for (int p = 0; p < N; p++) if (c[p] >= lvl) n++; award((double)n / UNIT, lvl); }
     vector<double> after(N), start(N); for (int p = 0; p < N; p++) { start[p] = g.cfg.stack[p]; after[p] = start[p] - s.bet[p] - s.ante[p] + got[p]; if (after[p] < 1e-6) after[p] = 0; }
-    vector<double> m = prizeMoney(after, start); for (int p = 0; p < N; p++) util[p] = m[p];
+    vector<double> m = prizeMoney(after, start);
+    if (BPOOL > 0) {   // a seat with nothing left is out; its head goes to the seat(s) that won the last chip it put in
+        double paid = 0, chipsLeft = 0; for (int p = 0; p < N; p++) chipsLeft += after[p];
+        for (int p = 0; p < N; p++) { if (!(alive >> p & 1) || after[p] > 0 || HEAD[p] <= 0) continue;
+            vector<int> takers; u32 top = 0; for (int q = 0; q < N; q++) { if (q == p || !(alive >> q & 1) || c[q] < c[p]) continue; if (takers.empty() || rank[q] > top) { takers.assign(1, q); top = rank[q]; } else if (rank[q] == top) takers.push_back(q); }
+            if (takers.empty()) continue; for (int q : takers) m[q] += HEAD[p] * CASHPART / takers.size(); paid += HEAD[p] * CASHPART; }
+        for (int p = 0; p < N; p++) m[p] += (BPOOL - paid) * after[p] / chipsLeft; }
+    for (int p = 0; p < N; p++) util[p] = m[p];
 }
 static void walk(int id, const int* cls, const u32* rank, const double* reach, double* util, double w) {
     PreNode& n = g.nodes[id];
@@ -64,6 +74,13 @@ int main(int argc, char** argv) {
     initCards(); JV cj = parseJson(readFile(argv[1])); g.cfg = configFromJson(cj); if (!g.cfg.icm) { fprintf(stderr, "no prizes in this setup\n"); return 2; }
     g.buildTree(); N = g.N; long M = (argc > 2 ? atol(argv[2]) : 2) * 1000000L;
     { const JV* ic = cj.get("icm"); vector<float> pz = ic->arr("payouts", {}); for (float x : pz) PRIZE.push_back(x); }
+    HEAD.assign(N, 0);
+    if (const JV* b = cj.get("bounty")) { string kind = b->str("type", "ko");
+        if (kind == "mystery") { double money = 0, left = 0; if (const JV* e = b->get("envelopes")) for (auto& x : e->a) { money += x.a[0].n * x.a[1].n; left += x.a[1].n; }
+            if (left == 0) { left = b->num("count", 0); money = b->num("average", 0) * left; }
+            if (b->num("live", 1) != 0) for (int p = 0; p < N; p++) HEAD[p] = money / left; BPOOL = money; }
+        else { vector<float> h = b->arr("heads", {}); for (int p = 0; p < N; p++) { HEAD[p] = p < (int)h.size() ? h[p] : b->num("head", 0); BPOOL += HEAD[p]; } if (kind == "pko") CASHPART = b->num("cashShare", 0.5); }
+        BPOOL = max(BPOOL, b->num("pool", 0)); }
     R.resize(g.nDecide); A.resize(g.nDecide); for (auto& n : g.nodes) if (n.type == T_DECIDE) { R[n.di].assign(NC * n.nA, 0); A[n.di].assign(NC * n.nA, 0); }
     Rng rng; rng.seed(777);
     for (long it = 1; it <= M; it++) { int deck[52]; for (int i = 0; i < 52; i++) deck[i] = i; for (int i = 0; i < 5 + 2 * N; i++) swap(deck[i], deck[i + rng.below(52 - i)]);

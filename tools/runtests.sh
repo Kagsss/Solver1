@@ -61,4 +61,13 @@ echo '{"players":3,"stacks":[30,16,22],"anteType":2,"ante":1,"rakePct":0,"limpMo
 say "   the same table with the postflop model: winner takes all against the chip game (500,000 hands each, one core)"
 B='"players":3,"stacks":[30,16,22],"anteType":2,"ante":1,"rakePct":0,"limpMode":1,"openSizes":[2,2.5],"threeBetIPs":[2.5],"threeBetOOPs":[3],"jamBelow":40,"threads":1,"maxIters":500000,"seed":5'
 echo "{$B}" > v3c.json; echo "{$B,\"icm\":{\"payouts\":[100]}}" > v3w.json; ./pre solve v3c.json v3c.sol > /dev/null 2>&1; ./pre solve v3w.json v3w.sol > /dev/null 2>&1; ./pre dump v3c.sol > v3c.jsonl; ./pre dump v3w.sol > v3w.jsonl; python3 -I $ROOT/tools/refcompare.py v3c.jsonl v3w.jsonl | awk 'NR<=6 || /weighted/' | tee -a $S
+say "13. Knockout bounties (same reference solver, with its own bounty code)"
+say "   three players 15 / 8 / 12, prizes 50/30/20, knockout 10 on every head"
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"bounty":{"type":"ko","head":10},"threads":2,"maxIters":12000000}' > k3.json; ./icmref k3.json 20 > k3_ref.jsonl; ./pre solve k3.json k3.sol > /dev/null 2>&1; ./pre dump k3.sol > k3.jsonl; python3 -I $ROOT/tools/refcompare.py k3_ref.jsonl k3.jsonl | tee -a $S
+say "   bubble: four players 9 / 6 / 20 / 12, prizes 50/30/20, progressive knockout with heads 8 / 20 / 5 / 12"
+echo '{"players":4,"stacks":[9,6,20,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"bounty":{"type":"pko","heads":[8,20,5,12],"cashShare":0.5},"threads":2,"maxIters":12000000}' > p4.json; ./icmref p4.json 20 > p4_ref.jsonl; ./pre solve p4.json p4.sol > /dev/null 2>&1; ./pre dump p4.sol > p4.jsonl; python3 -I $ROOT/tools/refcompare.py p4_ref.jsonl p4.jsonl | tee -a $S
+say "   three players 15 / 8 / 12, prizes 50/30/20, mystery bounty with envelopes 5 x 6, 20 x 2, 100 x 1"
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"bounty":{"type":"mystery","envelopes":[[5,6],[20,2],[100,1]],"live":1},"threads":2,"maxIters":12000000}' > y3.json; ./icmref y3.json 20 > y3_ref.jsonl; ./pre solve y3.json y3.sol > /dev/null 2>&1; ./pre dump y3.sol > y3.jsonl; python3 -I $ROOT/tools/refcompare.py y3_ref.jsonl y3.jsonl | tee -a $S
+say "   how much the knockout changes play: plain prizes against knockout 10 per head (both from the reference solver)"
+python3 -I $ROOT/tools/refcompare.py i3_ref.jsonl k3_ref.jsonl | tail -2 | sed 's/^/   /' | tee -a $S
 say "done"

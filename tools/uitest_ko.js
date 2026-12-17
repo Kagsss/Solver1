@@ -1,0 +1,41 @@
+// Screen check for satellites and bounties. usage: node uitest_ko.js <folder for pictures>   (app on port 8790)
+const { chromium } = require('/opt/npm-tools/node_modules/playwright');
+(async () => {
+  const out = process.argv[2];
+  const b = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox', '--no-proxy-server'] });
+  const p = await b.newPage({ viewport: { width: 1440, height: 1000 } }); const errs = [];
+  p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => { if (m.type() == 'error') errs.push('console ' + m.text()); });
+  await p.goto('http://localhost:8790/'); await p.evaluate(() => localStorage.clear()); await p.reload(); await p.waitForTimeout(700);
+  console.log('cash: bounty panel hidden', !(await p.isVisible('#koPanel')));
+  await p.click('#mode button[data-m="mtt"]'); await p.waitForTimeout(600);
+  console.log('presets:', await p.$$eval('#presets .chip', a => a.map(x => x.textContent).join(' | ')));
+  const sh = async () => (await p.$$eval('#setFelt .sh', a => a.map(x => x.textContent).join(' ')));
+  await p.click('#presets .chip:nth-child(6)'); await p.waitForTimeout(700);
+  console.log('satellite: prizes', await p.inputValue('#prizes'), '| seats', await p.inputValue('#satSeats'), '| shares', await sh(), '| name', await p.getAttribute('#name', 'placeholder'));
+  await p.fill('#satSeats', '2'); await p.dispatchEvent('#satSeats', 'change'); await p.waitForTimeout(700);
+  console.log('2 seats: prizes', await p.inputValue('#prizes'), '| shares', await sh(), '| note', await p.textContent('#icmNote'));
+  await p.screenshot({ path: out + '/sat_setup.png', fullPage: true });
+  await p.click('#presets .chip:nth-child(7)'); await p.waitForTimeout(700);
+  console.log('pko: type', await p.textContent('#koType .chip.on'), '| heads', await p.inputValue('#koHeads'), '| note', await p.textContent('#koNote'), '| shares', await sh(), '| name', await p.getAttribute('#name', 'placeholder'));
+  await p.screenshot({ path: out + '/pko_setup.png', fullPage: true });
+  await p.fill('#koHeads', '12, 6'); await p.dispatchEvent('#koHeads', 'change'); await p.waitForTimeout(500); console.log('bad heads:', await p.textContent('#koNote'), '| shares', await sh());
+  await p.fill('#koHeads', '10'); await p.dispatchEvent('#koHeads', 'change'); await p.click('#koType .chip:nth-child(2)'); await p.waitForTimeout(700);
+  console.log('ko 10 each:', await p.textContent('#koNote'), '| share box hidden', !(await p.isVisible('#koShare')), '| shares', await sh());
+  await p.click('#presets .chip:nth-child(8)'); await p.waitForTimeout(700);
+  console.log('mystery:', await p.textContent('#koNote'), '| shares', await sh());
+  await p.uncheck('#koLive'); await p.waitForTimeout(700); console.log('not live:', await p.textContent('#koNote'), '| shares', await sh());
+  await p.check('#koLive'); await p.fill('#koEnv', '5 by 3'); await p.dispatchEvent('#koEnv', 'change'); await p.waitForTimeout(400); console.log('bad envelopes:', await p.textContent('#koNote'));
+  await p.fill('#koEnv', '5 x 3, 20, 100x1'); await p.dispatchEvent('#koEnv', 'change'); await p.waitForTimeout(600); console.log('fixed:', await p.textContent('#koNote'));
+  await p.screenshot({ path: out + '/mystery_setup.png', fullPage: true });
+  // a short push-or-fold mystery solve, then the results
+  await p.check('#pushFold'); await p.fill('#threads', '2'); await p.dispatchEvent('#threads', 'change'); await p.click('#runFor .chip:nth-child(1)'); await p.waitForTimeout(600);
+  console.log('est:', await p.textContent('#est'), '| name', await p.getAttribute('#name', 'placeholder'));
+  await p.click('#go'); await p.waitForTimeout(30000); console.log('solve:', await p.textContent('#solveMsg'), '|', (await p.textContent('#stats')).slice(0, 260));
+  await p.click('#viewBtn'); await p.waitForTimeout(1200); await p.hover('.cell[data-n="A8o"]'); await p.waitForTimeout(200);
+  console.log('root:', await p.textContent('#sumTitle'), '|', await p.textContent('#acts')); console.log('hand:', (await p.textContent('#hand')).slice(0, 220));
+  await p.screenshot({ path: out + '/mystery_res.png', fullPage: true });
+  await p.click('.tab[data-tab="solve"]'); await p.click('#stopBtn'); await p.waitForTimeout(3000);
+  await p.click('.tab[data-tab="setup"]'); await p.click('#koType .chip:nth-child(1)'); await p.waitForTimeout(600); console.log('none: boxes hidden', !(await p.isVisible('#koEnv')) && !(await p.isVisible('#koHeads')), '| shares', await sh());
+  await p.setViewportSize({ width: 420, height: 900 }); await p.click('#koType .chip:nth-child(3)'); await p.waitForTimeout(500); await p.screenshot({ path: out + '/pko_narrow.png', fullPage: true });
+  console.log('errors:', JSON.stringify(errs)); await b.close();
+})();

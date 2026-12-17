@@ -125,8 +125,18 @@ th{color:var(--dim);font-weight:500;font-size:12.5px}
    <div class="panel" id="prizePanel"><h2>Prizes</h2>
     <div class="field"><label>First place first. Money or percentages.</label><input type="text" id="prizes" placeholder="50, 30, 20" autocomplete="off"></div>
     <div class="chips gap" id="prizeQuick"></div>
+    <div class="row gap"><div class="field"><label>Satellite: seats to be won (fills equal prizes)</label><input type="number" id="satSeats" min="0" max="9" step="1" placeholder="0"></div></div>
     <div class="small gap" id="icmNote"></div>
     <div class="small dim gap">Every hand is valued by prize money instead of chips. The seats at this table count as every player left, so use it for a final table, a sit and go, or the last table of a satellite. Leave prizes empty to solve for chips.</div>
+   </div>
+   <div class="panel" id="koPanel"><h2>Bounties</h2>
+    <div class="chips" id="koType"></div>
+    <div id="koHeadBox" class="gap"><div class="field"><label>Bounty on each head: one number for everyone, or one per seat in seat order</label><input type="text" id="koHeads" placeholder="10   or   8, 20, 5, 12" autocomplete="off"></div>
+     <div class="field gap" id="koShareF"><label>Paid out when you bust someone, % of their bounty (the rest goes on your head)</label><input type="number" id="koShare" min="1" max="100" step="5"></div></div>
+    <div id="koEnvBox" class="gap"><div class="field"><label>Envelopes still in the pool: value x how many</label><input type="text" id="koEnv" placeholder="50 x 12, 200 x 3, 1000 x 1" autocomplete="off"></div>
+     <label class="chk gap"><input type="checkbox" id="koLive"> Bounties are live now (off: the bounty stage has not started)</label></div>
+    <div class="small gap" id="koNote"></div>
+    <div class="small dim gap" id="koHelp">Use the same money units as the prizes. Needs prizes above.</div>
    </div>
    <div class="panel" id="rakePanel"><h2>Rake</h2>
     <div class="row"><div class="field"><label>Rake %</label><input type="number" id="rakePct" min="0" step="0.5"></div><div class="field"><label>Rake cap (bb)</label><input type="number" id="rakeCap" min="0" step="0.1"></div><label class="chk"><input type="checkbox" id="nfnd"> No rake if no flop</label></div>
@@ -219,9 +229,9 @@ const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>(
 const CORES=NATIVE?NATIVE.cores:4, MEM=NATIVE?NATIVE.memMB:8000;
 const RANKS="23456789TJQKA";
 const DEF={mode:"cash",preset:"cash6",players:6,stack:100,stacks:[],sb:0.5,bb:1,straddle:false,anteType:0,ante:1,rakePct:5,rakeCap:0.6,nfnd:true,limp:1,callers:0,maxCallers:9,pushFold:false,
- opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,sbOpen:3,bbIso:3.5,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],prizes:"",post:2,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
-const CASH={opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,prizes:"",callers:0,squid:0,squidUsd:0};
-const TOUR={opens:"2, 2.5",tbIP:"2.5",tbOOP:"3",jamOpen:20,jamRe:40,anteType:2,ante:1,straddle:false,limp:1,pushFold:false,squid:0,callers:0,maxCallers:2};
+ opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,sbOpen:3,bbIso:3.5,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],prizes:"",satSeats:0,koType:0,koHeads:"",koShare:50,koEnv:"",koLive:true,post:2,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
+const CASH={opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,prizes:"",satSeats:0,koType:0,callers:0,squid:0,squidUsd:0};
+const TOUR={satSeats:0,koType:0,opens:"2, 2.5",tbIP:"2.5",tbOOP:"3",jamOpen:20,jamRe:40,anteType:2,ante:1,straddle:false,limp:1,pushFold:false,squid:0,callers:0,maxCallers:2};
 const PRESETS={cash:[["cash6","6-max",{players:6,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
  ["ante6","6-max with ante",{players:6,stack:100,anteType:2,ante:1,straddle:false,limp:2,pushFold:false,maxCallers:3}],
  ["str6","6-max straddle",{players:6,stack:100,anteType:0,straddle:true,limp:1,pushFold:false,maxCallers:3}],
@@ -232,7 +242,10 @@ const PRESETS={cash:[["cash6","6-max",{players:6,stack:100,anteType:0,straddle:f
  ["sng6","Sit and go, 6 left",{players:6,stack:25,stacks:[],prizes:"65, 35"}],
  ["bub4","Bubble, 4 left",{players:4,stack:20,stacks:[24,9,38,15],prizes:"50, 30, 20"}],
  ["three","In the money, 3 left",{players:3,stack:20,stacks:[30,16,22],prizes:"50, 30, 20",maxCallers:9}],
- ["mttpf","Push or fold",{players:6,stack:12,stacks:[14,8,21,6,17,11],prizes:"50, 30, 20",pushFold:true,limp:0}]]};
+ ["mttpf","Push or fold",{players:6,stack:12,stacks:[14,8,21,6,17,11],prizes:"50, 30, 20",pushFold:true,limp:0}],
+ ["sat6","Satellite, 6 left, 3 seats",{players:6,stack:15,stacks:[22,9,31,14,6,18],prizes:"1, 1, 1",satSeats:3}],
+ ["pko6","Progressive knockout, 6 left",{players:6,stack:25,stacks:[34,12,27,45,9,23],prizes:"40, 25, 16, 10, 6, 3",koType:2,koHeads:"12, 6, 9, 30, 5, 8",koShare:50}],
+ ["mys6","Mystery bounty, 6 left",{players:6,stack:25,stacks:[34,12,27,45,9,23],prizes:"40, 25, 16, 10, 6, 3",koType:3,koEnv:"5 x 3, 20 x 1, 100 x 1",koLive:true}]]};
 const ANTES=["None","Everyone pays","Big blind pays","Button pays"], LIMPS=["Off","Small blind only","Everyone"], CALLERS=["Everyone","Button and blinds"],
  POSTS=[["No betting, check it down",0,0,0],["Quick",8,12,2],["Standard",12,20,3],["Detailed",16,30,3]], RUNS=[[600,"10 minutes"],[1800,"30 minutes"],[3600,"1 hour"],[14400,"4 hours"],[28800,"8 hours"],[0,"Until I stop it"]],
  PRIZEQ=[["50 / 30 / 20","50, 30, 20"],["65 / 35","65, 35"],["40 / 30 / 20 / 10","40, 30, 20, 10"],["Winner takes all","100"],["9-handed final table","30, 20, 14, 10, 8, 6, 5, 4, 3"]];
@@ -244,6 +257,15 @@ function nums(t,max){const out=[];for(const x of String(t||"").split(/[\s,;\/]+/
 const tour=()=>ST.mode=="mtt";
 function prizeList(){const p=nums(ST.prizes);if(!p)return null;while(p.length&&p[p.length-1]==0)p.pop();return p}
 const icmOn=()=>{if(!tour())return false;const p=prizeList();return!!(p&&p.length)};
+// ---- bounties. koType: 0 none, 1 knockout, 2 progressive, 3 mystery. Returns the engine's "bounty" block, null for none, or {error}.
+const KOTYPES=["None","Knockout","Progressive","Mystery"];
+function envList(){const out=[];for(const t of String(ST.koEnv||"").split(/[,;]+/)){if(!t.trim())continue;const m=t.replace(/[$\s]/g,"").match(/^(\d+(?:\.\d+)?)(?:[x*×](\d+))?$/i);if(!m)return null;const v=+m[1],c=m[2]?+m[2]:1;if(!(v>0)||!(c>0))return null;out.push([v,c])}return out}
+function bounty(){if(!tour()||!ST.koType)return null;const n=ST.players;
+ if(ST.koType==3){const e=envList();if(!e||!e.length)return{error:"Type the envelopes as value x count with commas between them, for example 50 x 12, 200 x 3."};return{type:"mystery",envelopes:e,live:ST.koLive?1:0}}
+ const h=nums(ST.koHeads);if(!h||!h.length||(h.length!=1&&h.length!=n))return{error:"Type one bounty for everyone, or exactly "+n+" (one per seat)."};
+ const heads=h.length==1?Array(n).fill(h[0]):h;if(!heads.some(x=>x>0))return{error:"The bounties are all zero."};
+ return ST.koType==2?{type:"pko",heads,cashShare:Math.max(1,Math.min(100,ST.koShare||50))/100}:{type:"ko",heads}}
+const koOn=()=>{const b=icmOn()&&bounty();return!!(b&&!b.error)};
 function stackOf(i){const v=+ST.stacks[i];return v>0?v:ST.stack}
 function stackList(){const a=[];for(let i=0;i<ST.players;i++)a.push(stackOf(i));return a}
 // ---- squid / stand-up game
@@ -253,7 +275,7 @@ function squidGame(hv){const g={value:ST.squid,have:hv||squidHave()};if(ST.squid
 function squidLive(g,n){if(!(g.value>0))return false;const sum=g.have.reduce((a,b)=>a+b,0);if(g.total===undefined)return g.have.filter(x=>!x).length>=2;const cap=g.cap>0?g.cap:g.total;return sum<Math.min(g.total,n*cap)&&g.have.some(x=>x<cap)}
 function squidLabel(hv){const nm=seatNames(ST.players),who=nm.map((p,i)=>hv[i]>0?p+(hv[i]>1?" x"+hv[i]:""):"").filter(x=>x);return(ST.squidType==1?" progressive squid ":" squid ")+ST.squid+(who.length?", "+who.join(" ")+" have":", start")}
 function autoName(hv){const st=stackList(),same=st.every(x=>x==st[0]),stx=same?st[0]+"bb":st.join("-");
- if(tour()){const pl=prizeList();return(ST.pushFold?"Push-fold ":"")+ST.players+" left "+stx+(pl&&pl.length?" pays "+pl.join("-"):" chips")}
+ if(tour()){const pl=prizeList();return(ST.pushFold?"Push-fold ":"")+ST.players+" left "+stx+(pl&&pl.length?(ST.satSeats>0&&ST.satSeats==pl.length?" satellite "+pl.length+" seats":" pays "+pl.join("-")):" chips")+(koOn()?[""," KO"," PKO"," mystery bounty"][ST.koType]:"")}
  const p=PRESETS.cash.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+stx;if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=squidLabel(hv||squidHave());if(ST.straddle)s+=" straddle";return s}
 function config(hv){const n=ST.players;let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=POSTS[ST.post]||POSTS[2],dd=ST.post==0?POSTS[1]:d,T=tour();
  const c={name:hv?(ST.name?ST.name+" · ":"")+autoName(hv):ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:!T&&ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:T?0:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
@@ -263,7 +285,7 @@ function config(hv){const n=ST.players;let mask=511;if(ST.callers==1&&n>=3)mask=
  if(op.length){c.openSize=op[0];if(T||op.length>1)c.openSizes=op}
  if(ti.length)c.threeBetIP=ti[0];if(to.length)c.threeBetOOP=to[0];if(T||ti.length>1||to.length>1){if(ti.length)c.threeBetIPs=ti;if(to.length)c.threeBetOOPs=to}
  if(!T&&ST.squid>0){const g=squidGame(hv);if(squidLive(g,n)){c.squidGame=g;if(ST.squidJam)c.jamBelow=100000}}
- if(icmOn())c.icm={payouts:prizeList().slice(0,n)};
+ if(icmOn())c.icm={payouts:prizeList().slice(0,n)};if(koOn())c.bounty=bounty();
  const st=stackList();if(st.some(x=>x!=ST.stack))c.stacks=st;return c}
 // every pattern of holders with the chosen numbers of players still without a squid (plain game only), start of the round first
 function squidSetList(){const n=ST.players,out=[];for(let m=n;m>=2;m--){if(!ST.squidSet.includes(m))continue;for(let mask=0;mask<(1<<n);mask++){let h=0;const hv=[];for(let i=0;i<n;i++){hv.push(mask>>i&1);h+=mask>>i&1}if(n-h==m)out.push(hv)}}return out}
@@ -277,14 +299,17 @@ function squidNotes(){const n=ST.players,X=ST.squid,hv=squidHave();let t="";
 function chips(id,items,cur,on){$(id).innerHTML=items.map((t,i)=>'<button class="chip'+(i==cur?" on":"")+'" data-i="'+i+'">'+esc(t)+"</button>").join("");$(id).onclick=e=>{const b=e.target.closest(".chip");if(b){on(+b.dataset.i);drawSetup()}}}
 // seats around the table, first to act at the left, clockwise
 function seatXY(i,n,rx,ry){const a=Math.PI*(1.0+2*(i+0.5)/n);return[50+(rx||42)*Math.cos(a),50+(ry||46)*Math.sin(a)]}
-const NUMS=["squid","squidTotal","squidCap","squidFirst","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","sbOpen","bbIso","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads","jamOpen","jamRe"], TEXTS=["opens","tbIP","tbOOP","prizes"];
+const NUMS=["squid","squidTotal","squidCap","squidFirst","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","sbOpen","bbIso","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads","jamOpen","jamRe","koShare"], TEXTS=["opens","tbIP","tbOOP","prizes","koHeads","koEnv"];
 let SHARE=null;
 function drawSetup(){const T=tour(),n=ST.players,nm=seatNames(n);
  document.querySelectorAll("#mode button").forEach(b=>b.classList.toggle("on",b.dataset.m==ST.mode));
  const P=PRESETS[ST.mode];chips("presets",P.map(p=>p[1]),P.findIndex(p=>p[0]==ST.preset),i=>{ST.preset=P[i][0];ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.name="";Object.assign(ST,T?TOUR:CASH,P[i][2]);ST.stacks=(P[i][2].stacks||[]).slice()});
  chips("players",[2,3,4,5,6,7,8,9],n-2,i=>{ST.players=i+2;ST.preset="";ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.squidTotal=ST.players-1});
  chips("anteType",ANTES,ST.anteType,i=>{ST.anteType=i});
- chips("prizeQuick",PRIZEQ.map(p=>p[0]),PRIZEQ.findIndex(p=>p[1]==ST.prizes),i=>{ST.prizes=PRIZEQ[i][1]});
+ chips("prizeQuick",PRIZEQ.map(p=>p[0]),PRIZEQ.findIndex(p=>p[1]==ST.prizes),i=>{ST.prizes=PRIZEQ[i][1];ST.satSeats=0});
+ chips("koType",KOTYPES,ST.koType,i=>{ST.koType=i});
+ {const pl=prizeList();if(!(pl&&ST.satSeats==pl.length&&pl.every(x=>x==pl[0])))ST.satSeats=0;$("satSeats").value=ST.satSeats||"";$("koLive").checked=ST.koLive!==false;$("koPanel").style.display=T?"":"none";
+  $("koHeadBox").style.display=ST.koType==1||ST.koType==2?"":"none";$("koShareF").style.display=ST.koType==2?"":"none";$("koEnvBox").style.display=ST.koType==3?"":"none";$("koHelp").style.display=ST.koType?"":"none"}
  {const nm=seatNames(ST.players),prog=ST.squidType==1,hv=squidHave();
   chips("squidType",["Vanilla","Progressive"],ST.squidType,i=>{if(ST.squidType!=i){ST.squidType=i;ST.squidHave=[];ST.squidSet=[]}});chips("squidRising",["The same for every squid","More for each extra squid"],ST.squidRising?1:0,i=>{ST.squidRising=i==1});
   $("squidProg").style.display=prog?"":"none";$("squidHave").style.display=prog?"none":"";$("squidCounts").style.display=prog?"":"none";$("squidSetBox").style.display=prog?"none":"";
@@ -302,13 +327,19 @@ function drawSetup(){const T=tour(),n=ST.players,nm=seatNames(n);
  // the table with a stack box on every seat
  $("setFelt").innerHTML='<div class="oval"></div><div class="mid"><b>'+n+(T?" left":" players")+'</b><span class="small">stacks in big blinds</span></div>'+nm.map((p,i)=>{const[x,y]=seatXY(i,n);return'<div class="st" style="left:'+x.toFixed(1)+"%;top:"+y.toFixed(1)+'%"><div class="p">'+p+(p=="BTN"?'<span class="d">D</span>':"")+'</div><input type="number" data-seat="'+i+'" min="1" step="1" value="'+stackOf(i)+'" aria-label="'+p+' stack"><div class="sh" data-sh="'+i+'"></div></div>'}).join("");
  notes();squidNotes();save();estimate()}
-function notes(){const T=tour(),pl=prizeList();$("name").placeholder=autoName();$("sizeBox").style.display=ST.pushFold?"none":"";
+function koNotes(){const b=tour()&&ST.koType?bounty():null,el=$("koNote");if(!b){el.textContent="";return}
+ if(b.error){el.innerHTML='<span style="color:var(--bad)">'+esc(b.error)+"</span>";return}
+ if(!icmOn()){el.innerHTML='<span style="color:var(--bad)">Add prizes above: bounties are valued together with the prize money.</span>';return}
+ const f=x=>+x.toFixed(2);
+ if(b.type=="mystery"){let m=0,c=0;for(const[v,k]of b.envelopes){m+=v*k;c+=k}el.innerHTML="<b>"+c+(c==1?" envelope":" envelopes")+" left, "+f(m)+" in total.</b> "+(b.live?"A knockout is worth the average, "+f(m/c)+".":"Not live yet: a knockout pays nothing now, and the "+f(m)+" counts as money still to be won.")}
+ else{const t=b.heads.reduce((a,x)=>a+x,0);el.innerHTML="<b>"+f(t)+" in bounties at this table.</b> "+(b.type=="pko"?"Busting a seat pays "+Math.round(b.cashShare*100)+"% of its bounty; the rest moves onto the winner's head.":"Busting a seat pays its whole bounty.")}}
+function notes(){koNotes();const T=tour(),pl=prizeList();$("name").placeholder=autoName();$("sizeBox").style.display=ST.pushFold?"none":"";
  $("sbOpenF").style.display=T||(nums(ST.opens)||[]).length>1?"none":"";$("bvbF").style.display=T||(nums(ST.tbIP)||[]).length>1||(nums(ST.tbOOP)||[]).length>1?"none":"";
  if(T&&pl===null)$("icmNote").innerHTML='<span style="color:var(--bad)">Type the prizes as numbers with commas between them, for example 50, 30, 20.</span>';else if(!icmOn())$("icmNote").textContent=T?"No prizes: this solves for chips.":"";
  const bad=["opens","tbIP","tbOOP"].filter(k=>nums(ST[k])===null||!(nums(ST[k])||[]).some(x=>x>1));
  $("sizeNote").innerHTML=bad.length&&!ST.pushFold?'<span style="color:var(--bad)">Type raise sizes as numbers above 1 with commas between them, for example 2, 2.5.</span>':""}
 function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}for(const k of TEXTS)ST[k]=$(k).value.trim();const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;
- ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
+ ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.koLive=$("koLive").checked;{const k=Math.max(0,Math.min(9,Math.round(parseFloat($("satSeats").value)||0)));if(k>0&&k!=ST.satSeats){ST.prizes=Array(k).fill(1).join(", ");$("prizes").value=ST.prizes}if(k!=ST.satSeats){ST.satSeats=k;markChips("prizeQuick",PRIZEQ.findIndex(p=>p[1]==ST.prizes))}}ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
  if(ST.squidType==1)document.querySelectorAll("#squidCounts input").forEach(i=>{const v=parseFloat(i.value);ST.squidHave[+i.dataset.sq]=isFinite(v)&&v>0?Math.round(v):0});
  ST.threads=Math.max(1,Math.round(ST.threads));ST.maxCallers=Math.max(0,Math.round(ST.maxCallers));
  document.querySelectorAll("#setFelt input").forEach(i=>{const v=parseFloat(i.value);ST.stacks[+i.dataset.seat]=isFinite(v)&&v>0?v:0})}
@@ -327,7 +358,7 @@ let estTimer=0,estOK=true;
 function estimate(){clearTimeout(estTimer);estTimer=setTimeout(async()=>{try{const r=await(await fetch("/estimate",{method:"POST",body:JSON.stringify(config())})).json();estOK=!r.tooBig&&r.preMB<ST.memLimit*0.8;
  const fix='Fewer raise sizes, a lower "Most callers of one raise" (under More), or "Button and blinds" makes it smaller.';
  document.querySelectorAll("[data-sh]").forEach(el=>{el.textContent=r.icm&&icmOn()?r.icm[+el.dataset.sh].toFixed(1)+"%":""});
- if(r.icm&&icmOn()){const pl=prizeList().slice(0,ST.players);$("icmNote").innerHTML="<b>"+pl.length+(pl.length==1?" place":" places")+" paid, "+ST.players+" players left.</b> The percentage on each seat is the share of the prize pool its stack is worth now."}
+ if(r.icm&&icmOn()){const pl=prizeList().slice(0,ST.players);$("icmNote").innerHTML="<b>"+pl.length+(pl.length==1?" place":" places")+" paid, "+ST.players+" players left.</b> The percentage on each seat is the share of the "+(koOn()?"prize and bounty money":"prize pool")+" its stack is worth now."}
  if(r.tooBig)$("est").innerHTML='<span style="color:var(--bad)">This tree is too big to solve. '+fix+"</span>";
  else if(!estOK)$("est").innerHTML='<span style="color:var(--bad)">This tree needs about '+Math.round(r.preMB).toLocaleString()+" MB before it starts, more than the memory limit allows. "+fix+"</span>";
  else{const big=r.decisions>150000;$("est").innerHTML=r.decisions.toLocaleString()+" preflop decisions"+(r.flops?", "+r.flops.toLocaleString()+" ways to reach a flop.":".")+(big?' <span style="color:var(--gold)">A tree this big needs a long run. '+fix+"</span>":"")}}catch(e){$("est").textContent=""}},250)}
@@ -352,7 +383,7 @@ $("setGo").onclick=async()=>{readSetup();save();const list=squidSetList();if(!(S
 function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="charts")showCharts();if(t=="res"){openNode(node?node.id:0);loadOv()}}
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest(".tab");if(b)show(b.dataset.tab)};
 let S=null,pollT=0;
-const isIcm=()=>!!(S&&S.config&&S.config.icm);
+const isIcm=()=>!!(S&&S.config&&S.config.icm),moneyW=()=>S&&S.config&&S.config.bounty?"prizes and bounties":"prizes";
 const dur=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+" h "+m+" min":m?m+" min "+(s%60)+" s":s+" s"};
 async function poll(){clearTimeout(pollT);try{S=await(await fetch("/status")).json()}catch(e){S=null}const next=await queueStep();drawSolve();drawQueue();if(next||S&&(S.state==1||S.state==2))pollT=setTimeout(poll,1500)}
 function drawSolve(){
@@ -367,7 +398,7 @@ function drawSolve(){
  $("prog").style.width=(lim||done?Math.min(100,100*pct):100).toFixed(1)+"%";$("prog").style.opacity=lim||done?1:.35;
  const stat=(a,b,c)=>'<div class="stat"><span class="dim small">'+a+"</span><b>"+b+'</b><span class="dim small">'+(c||"")+"</span></div>";
  $("stats").innerHTML=stat("Time solving",dur(S.elapsed))+stat("Hands dealt",(+S.deals).toLocaleString(),S.rate>0?Math.round(S.rate).toLocaleString()+" a second":"")+stat("Memory used",Math.round(S.memMB).toLocaleString()+" MB",S.memFull?"Limit reached: new postflop spots are no longer stored":"")
-  +stat("Left to gain",isIcm()?S.gain.toFixed(3)+"% of prizes / 100 hands":S.gain.toFixed(2)+" bb/100","What one seat could still win by changing single decisions. Lower is better; it falls the longer it runs.");
+  +stat("Left to gain",isIcm()?S.gain.toFixed(3)+"% of "+moneyW()+" / 100 hands":S.gain.toFixed(2)+" bb/100","What one seat could still win by changing single decisions. Lower is better; it falls the longer it runs.");
  if(document.querySelector("#res.on")&&st==2&&node&&Date.now()-lastNode>8000){openNode(node.id);loadOv()}}
 $("stopBtn").onclick=async()=>{if(Q&&!Q.paused){Q.paused=true;saveQ()}$("solveMsg").textContent="Stopping and saving...";await fetch("/stop",{method:"POST"});poll()};
 $("viewBtn").onclick=()=>show("res");
@@ -408,8 +439,8 @@ $("modes").onclick=e=>{const b=e.target.closest(".chip");if(b){mode=+b.dataset.i
 function drawHand(){const d=node;if(!d||d.type!=0||selCls<0){$("handTitle").textContent="Hand";$("hand").innerHTML='<span class="dim">Point at a hand to see its numbers.</span>';return}
  const nA=d.actions.length,cols=actColors(d.actions),el=document.querySelector('.cell[data-c="'+selCls+'"]'),dp=isIcm()?3:2,fi=d.actions.findIndex(a=>a.t==0),ef=fi>=0?d.ev[selCls*nA+fi]:null;
  $("handTitle").textContent=(el?el.dataset.n:"Hand")+", "+(100*d.reach[selCls]).toFixed(0)+"% still in range";
- $("hand").innerHTML="<table><tr><th>Action</th><th>How often</th><th>"+(isIcm()?"EV (% of prizes)":"EV (bb)")+"</th>"+(fi>=0?"<th>Against folding</th>":"")+"</tr>"+d.actions.map((a,i)=>{const e=d.ev[selCls*nA+i];return'<tr><td><i class="sw" style="background:'+cols[i]+'"></i>'+esc(a.label)+"</td><td>"+(100*d.strat[selCls*nA+i]).toFixed(1)+"%</td><td>"+evTxt(e,dp)+"</td>"+(fi>=0?"<td>"+(i==fi||e===null||ef===null?"":evTxt(e-ef,dp))+"</td>":"")+"</tr>"}).join("")
-  +'</table><div class="small dim" style="margin-top:6px">'+(isIcm()?"EV is how much this seat's share of the prize pool changes over the hand, in percent of the whole prize pool. +1.000 is one percent of the prize pool gained.":"EV counts from the start of the hand, so a blind that folds shows its lost blind.")+"</div>"}
+ $("hand").innerHTML="<table><tr><th>Action</th><th>How often</th><th>"+(isIcm()?"EV (% of "+moneyW()+")":"EV (bb)")+"</th>"+(fi>=0?"<th>Against folding</th>":"")+"</tr>"+d.actions.map((a,i)=>{const e=d.ev[selCls*nA+i];return'<tr><td><i class="sw" style="background:'+cols[i]+'"></i>'+esc(a.label)+"</td><td>"+(100*d.strat[selCls*nA+i]).toFixed(1)+"%</td><td>"+evTxt(e,dp)+"</td>"+(fi>=0?"<td>"+(i==fi||e===null||ef===null?"":evTxt(e-ef,dp))+"</td>":"")+"</tr>"}).join("")
+  +'</table><div class="small dim" style="margin-top:6px">'+(isIcm()?"EV is how much this seat's share of the "+(S.config.bounty?"prize and bounty money":"prize pool")+" changes over the hand, in percent of the whole. +1.000 is one percent of it gained."+(S.config.bounty?" Bounties won in the hand are counted in.":""):"EV counts from the start of the hand, so a blind that folds shows its lost blind.")+"</div>"}
 $("grid").addEventListener("mouseover",e=>{const c=e.target.closest(".cell");if(c&&+c.dataset.c!=selCls){document.querySelectorAll(".cell.sel").forEach(x=>x.classList.remove("sel"));selCls=+c.dataset.c;c.classList.add("sel");drawHand()}});
 $("grid").addEventListener("click",e=>{const c=e.target.closest(".cell");if(c){document.querySelectorAll(".cell.sel").forEach(x=>x.classList.remove("sel"));selCls=+c.dataset.c;c.classList.add("sel");drawHand()}});
 $("acts").onclick=e=>{const b=e.target.closest(".act");if(b)openNode(+b.dataset.id)};

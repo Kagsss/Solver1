@@ -24,7 +24,7 @@ typedef int sock_t;
 #include <ctime>
 #include "engine.h"
 extern const char* PAGE_HTML;
-#define APP_VERSION "v1.3"
+#define APP_VERSION "v1.4"
 
 // ---------------------------------------------------------------- files
 static string baseDir = ".";
@@ -149,7 +149,7 @@ static string estimateJson(const string& body) {
     size_t cells = 0; int np[MAXN + 1] = {0}; for (auto& n : g.nodes) { if (n.type == T_DECIDE) cells += (size_t)NC * n.nA; if (n.type == T_FLOP) np[__builtin_popcount((u32)(((1 << g.N) - 1) & ~n.st.folded))]++; }
     string o = "{\"tooBig\":" + string(g.tooBig ? "true" : "false") + ",\"decisions\":" + to_string(g.nDecide) + ",\"flops\":" + to_string(g.nFlopTerm) + ",\"preMB\":" + num(cells * 20.0 / 1048576.0 + g.nodes.size() * sizeof(PreNode) / 1048576.0, 1) + ",\"byPlayers\":[";
     for (int k = 2; k <= g.N; k++) { o += k > 2 ? "," : ""; o += to_string(np[k]); } o += "]";
-    if (g.cfg.icm) { double st[MAXN], eq[MAXN], tot = 0; for (int p = 0; p < g.N; p++) st[p] = g.cfg.stack[p]; icmAfterHand(g.cfg, st, eq); for (float x : g.cfg.payouts) tot += x; o += ",\"icm\":["; for (int p = 0; p < g.N; p++) { o += p ? "," : ""; o += num(100 * eq[p] / tot, 2); } o += "]"; }
+    if (g.cfg.icm) { double eq[MAXN], tot = tourneyStart(g.cfg, eq); o += ",\"icm\":["; for (int p = 0; p < g.N; p++) { o += p ? "," : ""; o += num(100 * eq[p] / tot, 2); } o += "]"; }
     return o + "}";
 }
 static string listJson() {
