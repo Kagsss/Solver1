@@ -75,7 +75,7 @@ th{color:var(--dim);font-weight:500;font-size:12px}
 .lib:last-child{border-bottom:0}.lib .grow{flex:1}
 </style></head><body>
 <div id="top"><h1>Preflop Solver</h1>
- <div class="tabs"><button class="tab on" data-tab="setup">Setup</button><button class="tab" data-tab="solve">Solve</button><button class="tab" data-tab="res">Results</button><button class="tab" data-tab="lib">Saved</button></div>
+ <div class="tabs"><button class="tab on" data-tab="setup">Setup</button><button class="tab" data-tab="solve">Solve</button><button class="tab" data-tab="res">Results</button><button class="tab" data-tab="charts">Charts</button><button class="tab" data-tab="lib">Saved</button></div>
  <span class="ver" id="ver"></span></div>
 
 <div class="screen on" id="setup">
@@ -162,6 +162,8 @@ th{color:var(--dim);font-weight:500;font-size:12px}
   </div>
  </div>
 </div>
+
+<div class="screen" id="charts"><div id="chartsBox"></div></div>
 
 <div class="screen" id="lib"><div class="panel"><h2>Saved solves</h2><div id="libList" class="dim">None yet.</div></div></div>
 
@@ -259,7 +261,7 @@ $("setGo").onclick=async()=>{readSetup();save();const list=squidSetList();if(!(S
  if(S&&S.state==2&&!confirm("A solve is running. Stop it and start this set?"))return;Q={items:list.map(hv=>config(hv)),i:0,cur:null,paused:false,err:""};saveQ();await startNext();show("solve");poll()};
 
 // ---------------------------------------------------------------- tabs and status
-function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="res")openNode(node?node.id:0)}
+function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="charts")showCharts();if(t=="res")openNode(node?node.id:0)}
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest(".tab");if(b)show(b.dataset.tab)};
 let S=null,pollT=0;
 const dur=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+" h "+m+" min":m?m+" min "+(s%60)+" s":s+" s"};
@@ -319,6 +321,53 @@ $("acts").onclick=e=>{const b=e.target.closest(".act");if(b)openNode(+b.dataset.
 function rangeText(a){const d=node,nA=d.actions.length,out=[];for(let i=0;i<13;i++)for(let j=0;j<13;j++){const c=clsAt(i,j),w=d.reach[c]*d.strat[c*nA+a];if(w>=0.005)out.push(clsName(i,j)+(w>=0.995?"":":"+w.toFixed(2)))}return out.join(",")}
 $("sum").onclick=async e=>{const b=e.target.closest("[data-copy]");if(!b||!node)return;const t=rangeText(+b.dataset.copy);try{await navigator.clipboard.writeText(t)}catch(x){const ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}b.textContent="Copied";setTimeout(()=>{b.textContent="Copy range"},1200)};
 $("crumbs").onclick=e=>{const b=e.target.closest(".crumb");if(b)openNode(+b.dataset.id)};
+
+// ---------------------------------------------------------------- charts: one chart at a time, picked by seat and situation
+// chartsApp draws itself from a plain data object, so the same function runs inside the app and inside a saved file.
+function chartsApp(root,CH){
+ const R="23456789TJQKA",COL={0:"#3a4658",1:"#4caf6a",2:"#4caf6a",3:"#e2a336",4:"#d9534f"},N=CH.seats.length;
+ const SIT=[["fi","First in"],["vo","Facing a raise"],["vl","Facing a limp"],["v3","I raised, facing a 3-bet"],["vr","I limped, facing a raise"]];
+ const st={hero:Math.max(0,N-3),sit:"fi",other:-1},esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+ const key=(sit,h,o)=>sit=="fi"?"fi:"+h:sit+":"+h+":"+o,others=(sit,h)=>{const r=[];for(let o=0;o<N;o++)if(CH.spots[key(sit,h,o)])r.push(o);return r};
+ const has=(sit,h)=>sit=="fi"?!!CH.spots["fi:"+h]:others(sit,h).length>0;
+ root.innerHTML='<style>.cw{max-width:760px;margin:0 auto;font:14px system-ui,Segoe UI,Arial,sans-serif;color:#e8edf4}.cw h2{font-size:17px;margin:0 0 2px}.cw .sub{color:#9fb0c6;font-size:12.5px;margin-bottom:12px}.cw .lb{font-size:11px;color:#9fb0c6;margin:10px 0 4px}.cw .cs{display:flex;gap:6px;flex-wrap:wrap}.cw .cb{padding:7px 12px;border-radius:5px;background:#1c2738;border:1px solid #2b3a52;color:#e8edf4;min-height:34px;cursor:pointer;font:inherit}.cw .cb.on{background:#e2a336;border-color:#e2a336;color:#1b1b1b;font-weight:600}.cw .cb:disabled{opacity:.3;cursor:default}.cw .sp{font-size:15px;font-weight:600;margin:14px 0 8px}.cw .cg{display:grid;grid-template-columns:repeat(13,1fr);gap:1px;background:#0b111c;border:1px solid #0b111c;user-select:none}.cw .cc{position:relative;aspect-ratio:1;background:#222b3a;overflow:hidden}.cw .cc .f{position:absolute;left:0;right:0;bottom:0}.cw .cc span{position:absolute;left:3px;top:1px;font-size:11px;color:#fff;text-shadow:0 0 2px #000,0 1px 1px #000}.cw .cc.sel{outline:2px solid #fff;outline-offset:-2px;z-index:2}.cw .lg{display:flex;flex-wrap:wrap;gap:14px;margin-top:10px}.cw .lg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}.cw .hd{margin-top:8px;min-height:20px;color:#9fb0c6}.cw .hd b{color:#e8edf4}@media(max-width:520px){.cw .cc span{font-size:8.5px}}</style><div class="cw"><h2>'+esc(CH.title)+'</h2><div class="sub">'+esc(CH.note||"")+'</div><div class="lb">Your seat</div><div class="cs" data-k="hero"></div><div class="lb">Situation</div><div class="cs" data-k="sit"></div><div class="lb" data-k="olb"></div><div class="cs" data-k="other"></div><div class="sp" data-k="sp"></div><div class="cg"></div><div class="lg"></div><div class="hd"></div></div>';
+ const q=s=>root.querySelector(s);let cur=null,sel=-1;
+ function hand(){const d=cur,el=q(".hd");if(!d||sel<0){el.innerHTML="Point at a hand, or tap it, to see its numbers.";return}const nA=d.acts.length,i=12-Math.floor(sel/13),j=12-sel%13,a=Math.floor(sel/13),b=sel%13,nm=a==b?R[a]+R[a]:a>b?R[a]+R[b]+"s":R[b]+R[a]+"o";
+  el.innerHTML="<b>"+nm+"</b>: "+d.acts.map((x,k)=>[x,d.strat[sel*nA+k]]).filter(x=>x[1]>0).sort((x,y)=>y[1]-x[1]).map(x=>esc(x[0].label)+" "+x[1]+"%").join(", ")+(d.reach[sel]<100?" · "+d.reach[sel]+"% of this hand gets here":"")}
+ function draw(){
+  if(!has(st.sit,st.hero))st.sit=(SIT.find(s=>has(s[0],st.hero))||["fi"])[0];const os=st.sit=="fi"?[]:others(st.sit,st.hero);if(st.sit!="fi"&&!os.includes(st.other))st.other=os[os.length-1];
+  q('[data-k=hero]').innerHTML=CH.seats.map((p,i)=>'<button class="cb'+(i==st.hero?" on":"")+'" data-v="'+i+'">'+p+"</button>").join("");
+  q('[data-k=sit]').innerHTML=SIT.map(s=>'<button class="cb'+(s[0]==st.sit?" on":"")+'" data-v="'+s[0]+'"'+(has(s[0],st.hero)?"":" disabled")+">"+s[1]+"</button>").join("");
+  q('[data-k=olb]').textContent=st.sit=="fi"?"":st.sit=="vo"?"Who raised":st.sit=="vl"?"Who limped":st.sit=="v3"?"Who 3-bet":"Who raised";
+  q('[data-k=other]').innerHTML=os.map(o=>'<button class="cb'+(o==st.other?" on":"")+'" data-v="'+o+'">'+CH.seats[o]+"</button>").join("");
+  const d=cur=CH.spots[key(st.sit,st.hero,st.other)];if(!d){q(".sp").textContent="This spot does not come up in this game.";q(".cg").innerHTML="";q(".lg").innerHTML="";return}
+  const nA=d.acts.length,order=d.acts.map((a,k)=>k).sort((x,y)=>d.acts[y].t-d.acts[x].t||y-x),fr=new Array(nA).fill(0);let tot=0,h="";
+  for(let i=0;i<13;i++)for(let j=0;j<13;j++){const a=12-i,b=12-j,c=a*13+b,w=d.reach[c]*(a==b?6:a>b?4:12);tot+=w;let x=0;const stops=[];
+   for(const k of order){const f=d.strat[c*nA+k];fr[k]+=w*f;if(f<=0)continue;stops.push(COL[d.acts[k].t]+" "+x+"% "+(x+f)+"%");x+=f}
+   h+='<div class="cc'+(c==sel?" sel":"")+'" data-c="'+c+'"><div class="f" style="height:'+d.reach[c]+"%;background:linear-gradient(to right,"+(stops.length?stops.join(","):"#222b3a,#222b3a")+')"></div><span>'+(i==j?R[a]+R[a]:i<j?R[a]+R[b]+"s":R[b]+R[a]+"o")+"</span></div>"}
+  q(".cg").innerHTML=h;q(".sp").textContent=d.line;
+  q(".lg").innerHTML=order.map(k=>'<span><i style="background:'+COL[d.acts[k].t]+'"></i>'+esc(d.acts[k].label)+" <b>"+(tot?fr[k]/tot:0).toFixed(1)+"%</b></span>").join("");hand()}
+ root.onclick=e=>{const b=e.target.closest(".cb"),c=e.target.closest(".cc");if(b&&!b.disabled){const k=b.parentNode.dataset.k,v=b.dataset.v;if(k=="hero")st.hero=+v;else if(k=="sit")st.sit=v;else st.other=+v;draw()}else if(c){sel=+c.dataset.c;draw()}};
+ root.onmouseover=e=>{const c=e.target.closest(".cc");if(c&&+c.dataset.c!=sel){root.querySelectorAll(".cc.sel").forEach(x=>x.classList.remove("sel"));sel=+c.dataset.c;c.classList.add("sel");hand()}};
+ draw()}
+// reads the spots the charts need out of the solve that is loaded
+async function collectCharts(onStep){const cache={},nodeJ=async id=>cache[id]||(cache[id]=await(await fetch("/node?id="+id)).json()),root=await nodeJ(0);if(root.error)return null;
+ const names=root.seats.map(s=>s.pos),N=names.length,st=await(await fetch("/status")).json(),CH={title:st.name||"",note:(+st.deals).toLocaleString()+" hands dealt · "+(+st.gain).toFixed(2)+" bb/100 left to gain",seats:names,spots:{}};
+ async function walk(plan,hero){const q={};for(const k in plan)q[k]=plan[k].slice();let d=root,said=[];
+  for(let g=0;g<40;g++){if(d.type!=0)return null;const s=d.seat;if(s==hero&&!(q[s]&&q[s].length))return[d,said];const want=q[s]&&q[s].length?q[s].shift():0;let a=d.actions.find(x=>x.t==want);if(!a&&want==0)a=d.actions.find(x=>x.t==1);if(!a)return null;if(a.t>1)said.push(names[s]+" "+a.label.replace(/^Raise/,"raises to").replace(/^Limp$/,"limps").replace(/^Call.*/,"calls").replace(/^All-in.*/,"is all-in").toLowerCase());d=await nodeJ(a.child)}return null}
+ async function add(k,plan,hero){const r=await walk(plan,hero);if(!r)return;const d=r[0],nA=d.actions.length;if(nA<2)return;
+  CH.spots[k]={line:names[hero]+(r[1].length?" · "+r[1].join(", "):" first in"),acts:d.actions.map(a=>({t:a.t,label:a.label})),reach:d.reach.map(x=>Math.round(100*x)),strat:d.strat.map(x=>Math.round(100*x))};if(onStep)onStep(Object.keys(CH.spots).length)}
+ for(let h=0;h<N;h++){await add("fi:"+h,{},h);
+  for(let o=0;o<N;o++){if(o<h){await add("vo:"+h+":"+o,{[o]:[3]},h);await add("vl:"+h+":"+o,{[o]:[2]},h)}if(o>h){await add("v3:"+h+":"+o,{[h]:[3],[o]:[3]},h);await add("vr:"+h+":"+o,{[h]:[2],[o]:[3]},h)}}}
+ delete CH.spots["fi:"+(N-1)];return CH}
+function chartsFile(CH){return'<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+esc(CH.title)+'</title></head><body style="background:#101826;margin:0;padding:16px"><div id="r"></div><script>const CH='+JSON.stringify(CH).replace(/</g,"\\u003c")+";("+chartsApp.toString()+')(document.getElementById("r"),CH)<\/script></body></html>'}
+let CHD=null,CHfor="";
+async function showCharts(force){const box=$("chartsBox");await poll();if(!S||!(S.state==2||S.state==3)){box.innerHTML='<div class="panel">Nothing is loaded. Start a solve on the Setup tab or open one from Saved.</div>';return}
+ const id=S.file+"|"+(S.state==3?S.deals:"");if(!CHD||CHfor!=id||force){box.innerHTML='<div class="panel" id="chMsg">Reading the solve...</div>';CHD=await collectCharts(n=>{const m=$("chMsg");if(m)m.textContent="Reading the solve... "+n+" spots"});CHfor=id}
+ if(!CHD){box.innerHTML='<div class="panel">Nothing is loaded.</div>';return}
+ box.innerHTML='<div class="panel" style="background:#101826"><div id="chRoot"></div><div class="row" style="margin-top:14px;justify-content:center"><button class="btn" id="chSave">Save these charts as a file</button>'+(S.state==2?'<button class="btn" id="chAgain">Read the solve again</button>':"")+"</div></div>";chartsApp($("chRoot"),CHD);
+ $("chSave").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([chartsFile(CHD)],{type:"text/html"}));a.download=(CHD.title||"charts").replace(/[^A-Za-z0-9 ._-]+/g," ").trim()+" charts.html";document.body.appendChild(a);a.click();a.remove()};
+ if($("chAgain"))$("chAgain").onclick=()=>showCharts(true)}
 
 // ---------------------------------------------------------------- saved solves
 async function drawLib(){let l=[];try{l=await(await fetch("/list")).json()}catch(e){}

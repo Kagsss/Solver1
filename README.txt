@@ -159,6 +159,14 @@ Setup tab, "Squid or stand-up game" (under Antes and rake).
   you press Stop, the set pauses; "Carry on with the set" moves to the next
   one.
 
+Charts tab
+----------
+Shows one chart at a time from the solve that is loaded. Pick your seat, the
+situation (first in, facing a raise, facing a limp, you raised and face a
+3-bet, you limped and face a raise) and who the other player is. "Save these
+charts as a file" writes one page with every chart in it that opens anywhere,
+phone included.
+
 What it assumes: later pots in the round are valued as equally likely to go
 to any player who can still take a squid. See ACCURACY.txt, "Squid".
 
