@@ -256,3 +256,14 @@ FA       2     F 53.7 C 46.3                  F 59.4 C 40.6                    5
 largest difference in any spot: 13.5% of hands
 weighted by how often each spot comes up: 5.4% of hands played differently
    not checked against another program: there is no second implementation of this model here
+
+15. v1.6: faster deal preparation (river strength and river groups), same answers
+   river strength, new against v1.5, 1,000,000 boards (100,000 forced to four of a suit, 100,000 to five):
+     ranks, strength against a random hand, strength against the strong range, list of live hands: 0 mismatches
+   one worker, fixed seed, 20,000 deals, complete checkpoint compared byte for byte, the 10 setups in
+     test/determinism.cpp (push/fold, squid, heads-up, 3-way, six-max with strong split 3, 4-way uneven): all 10 identical
+   chip, table, squid, squid 2 and prize share tests: same results as v1.5
+   speed on a 2-core 2.3 GHz test machine, six-max 100 bb:
+     deal preparation, one deal: 40 microseconds before, 17 after
+     whole solve, 1,500,000 hands, 2 workers, two runs each: 108.2 and 108.9 s before, 93.9 and 92.2 s after
+   not run here: the Windows programs (they are built here but cannot be started on this machine)

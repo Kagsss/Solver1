@@ -159,52 +159,61 @@ static void riverStrength(const int* board, u32* rk, float* hs, float* hs2 = nul
     int rest[47], nr = 0;
     for (int c = 0; c < 52; c++) if (!used[c]) rest[nr++] = c;
 
-    // Pack (rank, hand) into one word and radix-sort by rank. This is the hot path of every
-    // solve iteration, so it avoids std::sort's comparisons and pair moves.
-    u64 v[1081]; int n = 0;
+    // Hands that make no flush are ranked by their two ranks alone, so each of the 91 rank pairs is evaluated
+    // once per board and shared. Flush hands are evaluated one by one. Only the distinct values are sorted;
+    // the hands are then placed in strength order with one counting pass. Every count below is a whole number
+    // (the strong-range weights are 0 or 1), so the order of hands inside a group of equal strength does not
+    // change any result.
+    u32 ev[1081]; u16 ent[1081], hh[1081]; int n = 0, ne = 0;
+    short nfEnt[169]; memset(nfEnt, -1, sizeof nfEnt);
     float totW = 0, cardW[52] = {0};
     BoardEval boardEval(board);
+    int suitCnt[4] = {0, 0, 0, 0}; for (int i = 0; i < 5; i++) suitCnt[board[i] & 3]++;
+    const bool boardFlush = boardEval.flushSuit >= 0;
     for (int i = 0; i < nr; i++) for (int j = i + 1; j < nr; j++) {
-        int a = rest[i], b = rest[j], h = HIDX[a][b];
-        rk[h] = evalBoardPlus(boardEval, a, b);
-        v[n++] = ((u64)rk[h] << 16) | (u32)h;
+        int a = rest[i], b = rest[j], h = HIDX[a][b], sa = a & 3, sb = b & 3; u32 r; int e;
+        if (boardFlush || suitCnt[sa] + 1 + (sb == sa) >= 5 || suitCnt[sb] >= 4) { r = evalBoardPlus(boardEval, a, b); e = ne; ev[ne++] = r; }
+        else { int key = (a >> 2) * 13 + (b >> 2); e = nfEnt[key]; if (e < 0) { e = ne; nfEnt[key] = (short)e; ev[ne++] = evalBoardPlus(boardEval, a, b); } r = ev[e]; }
+        rk[h] = r; ent[n] = (u16)e; hh[n] = (u16)h; n++;
         if (validHands) validHands[n - 1] = h;
         if (hs2) { float w = WSTR[h]; if (w > 0) { totW += w; cardW[a] += w; cardW[b] += w; } }
     }
     if (validCount) *validCount = n;
     if (!hs) return;
 
-    u64 tmp[1081];
-    for (int shift : {16, 24, 32, 40}) {
-        int cnt[256] = {0};
-        for (int i = 0; i < n; i++) cnt[(v[i] >> shift) & 255]++;
-        int at = 0; for (int i = 0; i < 256; i++) { int t = cnt[i]; cnt[i] = at; at += t; }
-        for (int i = 0; i < n; i++) tmp[cnt[(v[i] >> shift) & 255]++] = v[i];
-        memcpy(v, tmp, sizeof(u64) * n);
-    }
+    // distinct values in rising order -> a group number for every entry
+    u64 sv[1081]; for (int e = 0; e < ne; e++) sv[e] = ((u64)ev[e] << 16) | (u32)e;
+    if (ne <= 256) { for (int i = 1; i < ne; i++) { u64 x = sv[i]; int k = i - 1; while (k >= 0 && sv[k] > x) { sv[k + 1] = sv[k]; k--; } sv[k + 1] = x; } }
+    else sort(sv, sv + ne);
+    u16 grp[1081]; int ng = 0;
+    for (int i = 0; i < ne; i++) { if (i > 0 && (sv[i] >> 16) != (sv[i - 1] >> 16)) ng++; grp[sv[i] & 65535] = (u16)ng; }
+    ng++;
+    int start[1082]; memset(start, 0, sizeof(int) * (ng + 1));
+    for (int i = 0; i < n; i++) start[grp[ent[i]] + 1]++;
+    for (int g = 0; g < ng; g++) start[g + 1] += start[g];
+    u16 sh[1081]; { int at[1081]; memcpy(at, start, sizeof(int) * ng); for (int i = 0; i < n; i++) sh[at[grp[ent[i]]]++] = hh[i]; }
 
     // One pass over equal-rank groups computes both random-range and strong-range strength.
     // Only cards touched by the current group are reset afterwards.
     int below = 0, cb[52] = {0}, gc[52] = {0};
     float bw = 0, cbw[52] = {0}, gcw[52] = {0};
     const float denom = 990.0f;   // C(45,2) other hands
-    int gh[1081], ga[1081], gb[1081]; float gwgt[1081];
-    for (int i = 0; i < n;) {
-        int j = i, touched[104], nt = 0; float gw = 0;
-        while (j < n && (v[j] >> 16) == (v[i] >> 16)) {
-            int h = (int)(v[j] & 65535), a = H1[h], b = H2[h];
-            gh[j] = h; ga[j] = a; gb[j] = b;
+    u8 ga[1081], gb[1081]; float gwgt[1081];
+    for (int gi = 0; gi < ng; gi++) {
+        const int i = start[gi], j = start[gi + 1]; int touched[104], nt = 0; float gw = 0;
+        for (int k = i; k < j; k++) {
+            int h = sh[k], a = H1[h], b = H2[h];
+            ga[k] = (u8)a; gb[k] = (u8)b;
             if (!gc[a]) touched[nt++] = a;
             gc[a]++;
             if (!gc[b]) touched[nt++] = b;
             gc[b]++;
-            float w = hs2 ? WSTR[h] : 0; gwgt[j] = w;
+            float w = hs2 ? WSTR[h] : 0; gwgt[k] = w;
             if (w > 0) { gw += w; gcw[a] += w; gcw[b] += w; }
-            j++;
         }
         int g = j - i;
         for (int k = i; k < j; k++) {
-            int h = gh[k], a = ga[k], b = gb[k];
+            int h = sh[k], a = ga[k], b = gb[k];
             hs[h] = ((float)(below - cb[a] - cb[b]) + 0.5f * (float)(g - gc[a] - gc[b] + 1)) / denom;
             if (hs2) { float ws = gwgt[k], den = totW - cardW[a] - cardW[b] + ws;
                 hs2[h] = den > 0.5f ? ((bw - cbw[a] - cbw[b]) + 0.5f * (gw - gcw[a] - gcw[b] + ws)) / den : hs[h]; }
@@ -215,7 +224,7 @@ static void riverStrength(const int* board, u32* rk, float* hs, float* hs2 = nul
             if (w > 0) { cbw[a] += w; cbw[b] += w; }
         }
         for (int k = 0; k < nt; k++) { gc[touched[k]] = 0; gcw[touched[k]] = 0; }
-        below += g; bw += gw; i = j;
+        below += g; bw += gw;
     }
 }
 
@@ -655,6 +664,8 @@ struct Solver {
         Rng r; r.seed(12345); vector<float> all; vector<pair<float, float>> both; vector<u32> rk(NH); vector<float> hs(NH), hs2(NH); int nR = cfg.nR;
         for (int it = 0; it < 600; it++) { int b[5]; for (int i = 0; i < 5; i++) { again: b[i] = r.below(52); for (int j = 0; j < i; j++) if (b[j] == b[i]) goto again; } riverStrength(b, rk.data(), hs.data(), hs2.data()); for (int h = 0; h < NH; h += 3) if (hs[h] >= 0) { all.push_back(hs[h]); both.push_back({hs[h], hs2[h]}); } }
         sort(all.begin(), all.end()); rThr.resize(nR - 1); for (int k = 1; k < nR; k++) { double q = 1.0 - pow(1.0 - (double)k / nR, 1.5); rThr[k - 1] = all[min(all.size() - 1, (size_t)(q * all.size()))]; }
+        // A hand's river strength is always a whole number of 1/1980ths, so the group lookup is tabulated once.
+        for (int q = 0; q <= 1980; q++) rBaseTab[q] = (u8)riverBase(((float)q * 0.5f) / 990.0f);
         relR.assign((size_t)nR * (m - 1 > 0 ? m - 1 : 1), 2.0f);
         if (m > 1) { vector<vector<float>> per(nR); for (auto& x : both) per[riverBase(x.first)].push_back(x.second); for (int b = 0; b < nR; b++) { sort(per[b].begin(), per[b].end()); for (int k = 1; k < m; k++) relR[(size_t)b * (m - 1) + k - 1] = per[b].empty() ? 2.0f : per[b][min(per[b].size() - 1, per[b].size() * k / m)]; } }
         // Finish the flop/turn bucket calculation once here. During a solve, dealPost only
@@ -670,6 +681,8 @@ struct Solver {
         });
     }
     inline int riverBase(float hs) const { int lo = 0, hi = cfg.nR - 1; while (lo < hi) { int m = (lo + hi) / 2; if (hs >= rThr[m]) lo = m + 1; else hi = m; } return lo; }
+    u8 rBaseTab[1981];
+    inline int riverBucketFast(float hs, float hs2) const { int b = rBaseTab[(int)(hs * 1980.0f + 0.5f)], m = cfg.rel; if (m <= 1) return b; int k = 0; const float* c = &relR[(size_t)b * (m - 1)]; while (k < m - 1 && hs2 > c[k]) k++; return b * m + k; }
     inline int riverBucket(float hs, float hs2) const { int b = riverBase(hs), m = cfg.rel; if (m <= 1) return b; int k = 0; const float* c = &relR[(size_t)b * (m - 1)]; while (k < m - 1 && hs2 > c[k]) k++; return b * m + k; }
     inline int streetBucket(u8 e, u8 sd, u8 rl, const u8* sThr, const vector<u8>& rc) const { int b = eBin[e]; int gI = cfg.spread ? b * 2 + (sd > sThr[b]) : b; int m = cfg.rel; if (m <= 1) return gI; int k = 0; const u8* c = &rc[(size_t)gI * (m - 1)]; while (k < m - 1 && rl > c[k]) k++; return gI * m + k; }
     void dealPost(Deal& d) const {
@@ -698,7 +711,7 @@ struct Solver {
             int h = valid[i];
             d.bk[0][h] = flopRow[flopPerm[h]];
             d.bk[1][h] = turnRow[turnPerm[h]];
-            d.bk[2][h] = (u8)riverBucket(hs[h], two ? hs2[h] : 0);
+            d.bk[2][h] = (u8)riverBucketFast(hs[h], two ? hs2[h] : 0);
         }
         d.havePost = true;
     }

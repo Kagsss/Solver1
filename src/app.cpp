@@ -24,7 +24,7 @@ typedef int sock_t;
 #include <ctime>
 #include "engine.h"
 extern const char* PAGE_HTML;
-#define APP_VERSION "v1.5"
+#define APP_VERSION "v1.6"
 
 // ---------------------------------------------------------------- files
 static string baseDir = ".";

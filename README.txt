@@ -1,10 +1,17 @@
-PREFLOP SOLVER - desktop app (v1.5)
+PREFLOP SOLVER - desktop app (v1.6)
 ===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.6: faster deal preparation
+------------------------------------
+- Speed only. Solves give the same answers as v1.5: the one-worker fixed-seed check writes identical files.
+- Working out river hand strength for each deal takes less than half the time it did. On a six-max 100 bb
+  solve that is about 15 to 20% less time for the same number of hands (measured on a 2-core test machine).
+The top of the page should say "v1.6". source\TEST_RESULTS.txt section 15 has the checks.
 
 New in v1.5: look one hand ahead (Future Game)
 ----------------------------------------------
@@ -23,7 +30,7 @@ New in v1.5: look one hand ahead (Future Game)
   A seat that goes out moves the big blind on to the next seat still in.
 - Works with satellites and bounties. EV is still counted from the plain prize value of the starting stacks.
 - With the box off, everything is as in v1.4.
-The top of the page should say "v1.5". source\TEST_RESULTS.txt section 14 has the checks.
+source\TEST_RESULTS.txt section 14 has the checks.
 
 New in v1.4: satellites and bounties
 ------------------------------------
