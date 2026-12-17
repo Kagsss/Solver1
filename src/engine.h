@@ -16,6 +16,7 @@
 #include <vector>
 #include <map>
 #include <unordered_map>
+#include <array>
 #include <algorithm>
 #include <atomic>
 #include <thread>
@@ -305,7 +306,7 @@ struct Config {
     float openSize = 2.5f, sbOpen = 3.0f, isoPerLimper = 1.0f, bbIso = 3.5f;
     float tbIP = 3.4f, tbOOP = 4.4f, tbBvB = 3.0f, sqzPerCaller = 1.0f;
     float fbIP = 2.2f, fbOOP = 2.5f, fbCold = 2.35f;
-    int maxRaises = 4; float allinFrac = 0.45f; float jamBelow = 0; bool pushFold = false;
+    int maxRaises = 4; float allinFrac = 0.45f; float jamBelow = 0, rejamBelow = 0; bool pushFold = false;   // all-in also offered with up to jamBelow bb (rejamBelow for 3-bets and later, 0 = the same)
     int limpMode = 1;          // 0 no open-limps, 1 small blind only, 2 everyone
     int maxCallers = 9;        // how many seats may call the same raise (the big blind may always call)
     int coldCallMask = 0x1FF;  // which seats may call a raise they have not put money in against (bit per seat)
@@ -317,6 +318,13 @@ struct Config {
     float allinThr = 0.67f, jamSPR = 1.2f;
     // side payments that depend on who wins the pot (squid, stand-up, bounties): bonus[w][i] is paid to seat i when seat w wins
     bool hasBonus = false; float bonus[MAXN][MAXN];
+    // tournament prize money (ICM): a hand is worth the change in each seat's share of the prize pool, not the chips won.
+    // payouts[k] is the prize for place k+1. The seats at this table are every player left in the tournament.
+    bool icm = false; vector<float> payouts;
+    // several raise sizes offered at once (empty = the single sizes above). Opens are x the big blind for every seat that
+    // raises first in; 3-bets are x the raise, by position after the flop. All-in is offered too up to jamBelow.
+    vector<float> openSizes, tbIPs, tbOOPs;
+    bool checkDown = false;    // nobody bets after the flop: every hand that sees one goes to showdown
     int threads = 1; int flushEvery = 32; double maxSeconds = 0; double maxIters = 0; double memLimitMB = 4000; u64 seed = 1;
     Config() { for (int i = 0; i < MAXN; i++) stack[i] = 100; memset(bonus, 0, sizeof bonus); }
 };
@@ -336,7 +344,7 @@ static Config configFromJson(const JV& j) {
     c.openSize = (float)j.num("openSize", 2.5); c.sbOpen = (float)j.num("sbOpen", 3.0); c.isoPerLimper = (float)j.num("isoPerLimper", 1); c.bbIso = (float)j.num("bbIso", 3.5);
     c.tbIP = (float)j.num("threeBetIP", 3.4); c.tbOOP = (float)j.num("threeBetOOP", 4.4); c.tbBvB = (float)j.num("threeBetBvB", 3.0); c.sqzPerCaller = (float)j.num("squeezePerCaller", 1);
     c.fbIP = (float)j.num("fourBetIP", 2.2); c.fbOOP = (float)j.num("fourBetOOP", 2.5); c.fbCold = (float)j.num("fourBetCold", 2.35);
-    c.maxRaises = (int)j.num("maxRaises", 4); c.allinFrac = (float)j.num("allinFrac", 0.45); c.jamBelow = (float)j.num("jamBelow", 0); c.pushFold = j.num("pushFold", 0) != 0;
+    c.maxRaises = (int)j.num("maxRaises", 4); c.allinFrac = (float)j.num("allinFrac", 0.45); c.jamBelow = (float)j.num("jamBelow", 0); c.rejamBelow = (float)j.num("rejamBelow", 0); c.pushFold = j.num("pushFold", 0) != 0;
     c.maxCallers = (int)j.num("maxCallers", 9);
     c.limpMode = (int)j.num("limpMode", 1); c.coldCallMask = (int)j.num("coldCallMask", 0x1FF);
     c.nE = max(2, min(60, (int)j.num("flopTurnGroups", 12))); c.nR = max(2, min(120, (int)j.num("riverGroups", 20))); c.spread = j.num("spread", 1) != 0; c.rel = max(1, min(4, (int)j.num("strongSplit", 1)));
@@ -350,8 +358,34 @@ static Config configFromJson(const JV& j) {
     // The table below assumes each later pot is equally likely to go to any seat (the same idea as ICM in tournaments).
     const JV* sq = j.get("squid"); if (sq && sq->t == JV::OBJ) { float X = (float)sq->num("value", 0); vector<float> have = sq->arr("have", {}); bool has[MAXN]; int m = 0; for (int p = 0; p < c.N; p++) { has[p] = p < (int)have.size() && have[p] != 0; if (!has[p]) m++; }
         if (X > 0 && m >= 2) { c.hasBonus = true; memset(c.bonus, 0, sizeof c.bonus); for (int w = 0; w < c.N; w++) if (!has[w]) for (int i = 0; i < c.N; i++) c.bonus[w][i] = i == w ? c.N * X / m : has[i] ? 0 : -c.N * X / (m * (m - 1.0f)); } }
+    { auto clean = [](vector<float> v) { vector<float> o; for (float x : v) if (x > 1 && x < 50 && o.size() < 3) o.push_back(x); sort(o.begin(), o.end()); o.erase(unique(o.begin(), o.end()), o.end()); return o; };
+      c.openSizes = clean(j.arr("openSizes", {})); c.tbIPs = clean(j.arr("threeBetIPs", {})); c.tbOOPs = clean(j.arr("threeBetOOPs", {})); c.checkDown = j.num("checkDown", 0) != 0; }
+    // tournament prizes: "icm":{"payouts":[50,30,20]}. No rake in a tournament.
+    const JV* ic = j.get("icm"); if (ic && ic->t == JV::OBJ) { vector<float> pz = ic->arr("payouts", {}); while (!pz.empty() && pz.back() <= 0) pz.pop_back(); if ((int)pz.size() > c.N) pz.resize(c.N);
+        float tot = 0; bool ok = !pz.empty(); for (float x : pz) { if (x < 0) ok = false; tot += x; } if (ok && tot > 0) { c.icm = true; c.payouts = pz; c.rakePct = 0; c.rakeCap = 0; } }
     c.threads = max(1, (int)j.num("threads", 1)); c.maxSeconds = j.num("maxSeconds", 0); c.maxIters = j.num("maxIters", 0); c.memLimitMB = j.num("memLimitMB", 4000); c.flushEvery = max(1, (int)j.num("flushEvery", 32)); c.seed = (u64)j.num("seed", 1);
     return c;
+}
+
+// ================================================================ tournament prize shares (ICM, Malmuth-Harville)
+// The chance of finishing first is a seat's share of the chips; the chance of each later place is worked out the
+// same way among the seats that are left. eq[i] is the prize money seat i expects. Seats with no chips get nothing here.
+static void icmShares(const double* stack, int n, const float* pay, int np, double* eq) {
+    int K = min(np, n); double T = 0; for (int i = 0; i < n; i++) { eq[i] = 0; T += stack[i]; }
+    if (K <= 0 || T <= 0) return;
+    static thread_local vector<double> f, used; int M = 1 << n; if ((int)f.size() < M) { f.resize(M); used.resize(M); }
+    for (int m = 0; m < M; m++) f[m] = 0; f[0] = 1; used[0] = 0;
+    for (int m = 0; m < M; m++) { double fm = f[m]; if (fm <= 0) continue; int k = __builtin_popcount((u32)m); if (k >= K) continue; double left = T - used[m]; if (left <= 1e-12) continue;
+        for (int i = 0; i < n; i++) { if ((m >> i & 1) || stack[i] <= 0) continue; double p = fm * stack[i] / left; eq[i] += p * pay[k]; if (k + 1 < K) { int m2 = m | 1 << i; f[m2] += p; used[m2] = used[m] + stack[i]; } } }
+}
+// Prize money every seat expects with these chips. A seat with no chips is out: seats that go out in the same hand
+// take the places below everyone still in, the bigger starting stack finishing higher (equal stacks share).
+static void icmAfterHand(const Config& cfg, const double* endStack, double* eq) {
+    int N = cfg.N, live[MAXN], out[MAXN], nl = 0, no = 0; double ls[MAXN], le[MAXN];
+    for (int j = 0; j < N; j++) { if (endStack[j] > 1e-4) { live[nl] = j; ls[nl++] = endStack[j]; } else out[no++] = j; eq[j] = 0; }
+    int np = (int)cfg.payouts.size(); icmShares(ls, nl, cfg.payouts.data(), np, le); for (int k = 0; k < nl; k++) eq[live[k]] = le[k];
+    sort(out, out + no, [&](int a, int b) { return cfg.stack[a] > cfg.stack[b]; });
+    for (int a = 0; a < no;) { int b = a; while (b < no && cfg.stack[out[b]] == cfg.stack[out[a]]) b++; double sum = 0; for (int k = a; k < b; k++) { int place = nl + k; if (place < np) sum += cfg.payouts[place]; } for (int k = a; k < b; k++) eq[out[k]] = sum / (b - a); a = b; }
 }
 
 // ================================================================ chips: who gets what when a pot ends
@@ -391,6 +425,8 @@ struct PreNode {
     PState st; atomic<PNode*> root{nullptr};
     PreNode() {} PreNode(const PreNode& o) { type = o.type; player = o.player; nA = o.nA; memcpy(atype, o.atype, sizeof atype); memcpy(ato, o.ato, sizeof ato); memcpy(child, o.child, sizeof child); parent = o.parent; pact = o.pact; di = o.di; st = o.st; root.store(o.root.load()); }
 };
+// one letter per action for writing a line of play: F fold, X check, C call, A all-in; raises are R, S, T from the smallest size up
+struct PreNode; static inline char actLetter(const u8* atype, int a) { static const char* L = "FXCRA"; if (atype[a] != 3) return L[atype[a]]; int k = 0; for (int i = 0; i < a; i++) if (atype[i] == 3) k++; return "RST"[k < 3 ? k : 2]; }
 struct Game {
     Config cfg; int N; vector<PreNode> nodes; int nDecide = 0, nFlopTerm = 0, nShowTerm = 0;
     int order[MAXN];            // preflop action order: order[k] is the seat that acts k-th
@@ -438,15 +474,22 @@ struct Game {
         else if (callOk) { at[n] = A_CALL; ato[n++] = min(total, s.cur); }
         bool canRaise = !(s.acted >> p & 1) && s.stack[p] > toCall + 1e-6f && others > 0 && s.nRaises < cfg.maxRaises;
         if (canRaise) {
-            float to; bool ip = s.aggr >= 0 && postPos[p] > postPos[(int)s.aggr];
+            bool ip = s.aggr >= 0 && postPos[p] > postPos[(int)s.aggr]; float tos[4]; int nt = 0;
+            const vector<float>* many = s.nRaises == 0 ? (p == bbSeat ? nullptr : &cfg.openSizes) : s.nRaises == 1 ? (ip ? &cfg.tbIPs : &cfg.tbOOPs) : nullptr;
+            if (many && !many->empty() && !cfg.pushFold) { for (float m : *many) { float t = s.nRaises == 0 ? (m + (s.nCallers > 0 ? cfg.isoPerLimper * s.nCallers : 0)) * s.cur : (m + cfg.sqzPerCaller * s.nCallers) * s.cur; tos[nt++] = t; } }
+            else { float to;
             if (s.nRaises == 0) { float base = (p == sbSeat && N > 2) ? cfg.sbOpen : (p == bbSeat ? cfg.bbIso : cfg.openSize); if (s.nCallers > 0 && p != bbSeat) base += cfg.isoPerLimper * s.nCallers; else if (p == bbSeat && s.nCallers > 1) base += cfg.isoPerLimper * (s.nCallers - 1); to = base * s.cur; }
             else if (s.nRaises == 1) { float m = (s.aggr == sbSeat && p == bbSeat) ? cfg.tbBvB : ip ? cfg.tbIP : cfg.tbOOP; to = (m + cfg.sqzPerCaller * s.nCallers) * s.cur; }
             else if (s.nRaises == 2) { float m = !(s.raisers >> p & 1) ? cfg.fbCold : ip ? cfg.fbIP : cfg.fbOOP; to = m * s.cur; }
             else to = total;
-            to = max(to, s.cur + s.lastInc);
-            bool jam = cfg.pushFold || to >= cfg.allinFrac * total || to >= total - 1e-6f || s.nRaises + 1 >= cfg.maxRaises;
-            if (!jam) { at[n] = A_RAISE; ato[n++] = to; if (cfg.jamBelow > 0 && total <= cfg.jamBelow + 1e-6f) { at[n] = A_ALLIN; ato[n++] = total; } }
-            else { at[n] = A_ALLIN; ato[n++] = total; }
+            tos[nt++] = to; }
+            bool anyJam = false, anyRaise = false; float lastTo = -1;
+            for (int k = 0; k < nt; k++) { float to = max(tos[k], s.cur + s.lastInc);
+                bool jam = cfg.pushFold || to >= cfg.allinFrac * total || to >= total - 1e-6f || s.nRaises + 1 >= cfg.maxRaises;
+                if (jam) { anyJam = true; continue; } if (to <= lastTo + 1e-4f) continue;
+                at[n] = A_RAISE; ato[n++] = to; lastTo = to; anyRaise = true; }
+            float jb = s.nRaises > 0 && cfg.rejamBelow > 0 ? cfg.rejamBelow : cfg.jamBelow;
+            if (anyJam || (anyRaise && jb > 0 && total <= jb + 1e-6f)) { at[n] = A_ALLIN; ato[n++] = total; }
         }
         return n;
     }
@@ -468,7 +511,9 @@ struct Game {
     }
     int typeOf(const PState& s) const {
         int alive = 0, live = 0; for (int q = 0; q < N; q++) if (!(s.folded >> q & 1)) { alive++; if (!(s.allin >> q & 1)) live++; }
-        if (alive == 1) return T_FOLDWIN; if (s.need) return T_DECIDE; return live >= 2 ? T_FLOP : T_SHOW;
+        if (alive == 1) return T_FOLDWIN; if (s.need) return T_DECIDE;
+        if (cfg.checkDown || (cfg.icm && cfg.pushFold)) return T_SHOW;   // no betting after the flop: callers with chips behind check the hand down
+        return live >= 2 ? T_FLOP : T_SHOW;
     }
     size_t maxNodes = 4000000; bool tooBig = false;
     int build(const PState& s, int parent, int pact) {
@@ -606,7 +651,7 @@ struct Solver {
 
     // ---------------------------------------------------------------- setup
     bool prepare(int threads, const function<void(double)>& tableProgress) {
-        N = cfg.N; g.buildTree(); if (g.tooBig) return false;
+        N = cfg.N; g.buildTree(); if (g.tooBig) return false; icmPrepare();
         off.assign(g.nDecide + 1, 0); size_t tot = 0; for (auto& n : g.nodes) if (n.type == T_DECIDE) { off[n.di] = (int)tot; tot += (size_t)NC * n.nA; }
         off[g.nDecide] = (int)tot; reg.assign(tot, 0); avg.assign(tot, 0); evs.assign(tot, 0); evn.assign((size_t)g.nDecide * NC, 0);
         preLkStride = (size_t)max(1.0, min(64.0, 8388608.0 / max(1, g.nDecide))); preLk = vector<NodeLock>((size_t)g.nDecide * preLkStride); postLk = vector<NodeLock>((size_t)4096 * 64);
@@ -653,8 +698,25 @@ struct Solver {
 
     // ---------------------------------------------------------------- one traversal
     struct Arena { vector<float> buf; size_t top = 0; float* get(size_t n) { if (top + n > buf.size()) { fprintf(stderr, "arena overflow\n"); abort(); } float* p = &buf[top]; top += n; return p; } };
-    struct Ctx { int trav; Deal* d; int nv; int vh[NH]; u8 vcls[NH]; u8 vb[3][NH]; u32 vrk[NH]; bool gathered; float w; Rng rng; Arena ar; float paidTrav; bool collect; WBuf* wb = nullptr; };
+    struct Ctx { int trav; Deal* d; int nv; int vh[NH]; u8 vcls[NH]; u8 vb[3][NH]; u32 vrk[NH]; bool gathered; float w; Rng rng; Arena ar; float paidTrav; bool collect; WBuf* wb = nullptr; unordered_map<u64, array<float, MAXN>> icmSeen; };
     void gather(Ctx& cx) const { Deal& d = *cx.d; if (!d.havePost) dealPost(d); for (int k = 0; k < cx.nv; k++) { int h = cx.vh[k]; cx.vrk[k] = d.rk[h]; cx.vb[0][k] = d.bk[0][h]; cx.vb[1][k] = d.bk[1][h]; cx.vb[2][k] = d.bk[2][h]; } cx.gathered = true; }
+
+    // ---- tournament prizes: what a finished hand is worth to seat `me`, in percent of the prize pool, counted from the start of the hand
+    double icmStart[MAXN]; double icmScale = 0;   // prize share of every seat before the hand; 100 / prize pool
+    void icmPrepare() { if (!cfg.icm) return; double st[MAXN], tot = 0; for (int j = 0; j < N; j++) st[j] = cfg.stack[j]; icmAfterHand(cfg, st, icmStart); for (float x : cfg.payouts) tot += x; icmScale = 100.0 / tot; }
+    // rk: hand strength of every seat still in (higher wins). The answer for a set of final stacks is kept, because the same ones come up again and again.
+    float icmValue(Ctx& cx, int me, const float* contrib, u32 alive, float dead, const float* ante, const int* rk, bool flopSeen) const {
+        double end[MAXN]; u64 key = 1469598103934665603ull;
+        for (int j = 0; j < N; j++) { end[j] = (double)cfg.stack[j] - contrib[j] - ante[j] + settleFor(cfg, j, contrib, alive, dead, rk, flopSeen, nullptr); if (end[j] < 0) end[j] = 0; key = (key ^ (u64)llround(end[j] * 2000.0)) * 1099511628211ull; }
+        auto it = cx.icmSeen.find(key); if (it != cx.icmSeen.end()) return it->second[me];
+        double eq[MAXN]; icmAfterHand(cfg, end, eq); array<float, MAXN> v; for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0;
+        if (cx.icmSeen.size() > 300000) cx.icmSeen.clear(); cx.icmSeen.emplace(key, v); return v[me];
+    }
+    // everyone but seat w has folded
+    float foldWinValue(Ctx& cx, int me, int w, const float* contrib, float dead, const float* ante, bool flopSeen) const {
+        if (cfg.icm) { int rk[MAXN] = {0}; return icmValue(cx, me, contrib, 1u << w, dead, ante, rk, flopSeen); }
+        if (w == me) return winAlone(w, contrib, dead, ante, flopSeen); return -(contrib[me] + ante[me]) + cfg.bonus[w][me];
+    }
 
     // value for every traverser hand at a showdown
     float* showdown(Ctx& cx, const float* contrib, u32 alive, float dead, const float* ante, bool flopSeen) const {
@@ -668,7 +730,7 @@ struct Solver {
                 rk[j] = md == 1 ? 1 : (q[seen] < q[1 - seen] ? 1 : 3); seen++;
             }
             float val[5]; float paid = contrib[me] + ante[me];
-            for (int c = 0; c <= 2 * md; c++) { rk[me] = c; float bonus = 0; val[c] = settleFor(cfg, me, contrib, alive, dead, rk, flopSeen, &bonus) - paid + bonus; }
+            for (int c = 0; c <= 2 * md; c++) { rk[me] = c; if (cfg.icm) { val[c] = icmValue(cx, me, contrib, alive, dead, ante, rk, flopSeen); continue; } float bonus = 0; val[c] = settleFor(cfg, me, contrib, alive, dead, rk, flopSeen, &bonus) - paid + bonus; }
             if (m == 0) { for (int k = 0; k < cx.nv; k++) out[k] = val[0]; }
             else if (md == 1) { u32 opp = q[0]; for (int k = 0; k < cx.nv; k++) { u32 r = cx.vrk[k]; out[k] = val[(r > opp) + (r >= opp)]; } }
             else { u32 lo = min(q[0], q[1]), hi = max(q[0], q[1]);
@@ -678,7 +740,7 @@ struct Solver {
         u32 qs[MAXN]; memcpy(qs, q, sizeof(u32) * m); sort(qs, qs + m); int md = (int)(unique(qs, qs + m) - qs);
         int rk[MAXN]; { int k = 0; for (int j = 0; j < N; j++) if (j != me && (alive >> j & 1)) { int pos = (int)(lower_bound(qs, qs + md, q[k]) - qs); rk[j] = 2 * pos + 1; k++; } else rk[j] = -1; }
         float val[2 * MAXN + 1]; float paid = contrib[me] + ante[me];
-        for (int c = 0; c <= 2 * md; c++) { rk[me] = c; float bonus = 0; val[c] = settleFor(cfg, me, contrib, alive, dead, rk, flopSeen, &bonus) - paid + bonus; }
+        for (int c = 0; c <= 2 * md; c++) { rk[me] = c; if (cfg.icm) { val[c] = icmValue(cx, me, contrib, alive, dead, ante, rk, flopSeen); continue; } float bonus = 0; val[c] = settleFor(cfg, me, contrib, alive, dead, rk, flopSeen, &bonus) - paid + bonus; }
         for (int k = 0; k < cx.nv; k++) { u32 r = cx.vrk[k]; int c = 0; for (int j = 0; j < md; j++) c += (r > qs[j]) + (r >= qs[j]); out[k] = val[c]; }
         return out;
     }
@@ -753,7 +815,7 @@ struct Solver {
         PNode* nd = slot ? slot->load(memory_order_acquire) : nullptr;
         if (!nd && slot) { PNode* fresh = newPNode(nA, st); if (fresh) { PNode* exp = nullptr; if (slot->compare_exchange_strong(exp, fresh)) nd = fresh; else { dropPNode(fresh); nd = exp; } } }
         auto child = [&](int a, const PS& s2, int res) -> float* {
-            if (res == 2) { int w = __builtin_ctz((u32)s2.alive); if (w == cx.trav) return constant(cx, winAlone(w, s2.contrib, s2.dead, ante, true)); return constant(cx, -(s2.contrib[cx.trav] + ante[cx.trav]) + cfg.bonus[w][cx.trav]); }
+            if (res == 2) { int w = __builtin_ctz((u32)s2.alive); return constant(cx, foldWinValue(cx, cx.trav, w, s2.contrib, s2.dead, ante, true)); }
             if (res == 1) return showdown(cx, s2.contrib, s2.alive, s2.dead, ante, true);
             return travPost(cx, nd ? &nd->ch[a] : nullptr, s2, ante);   // no node: play on without storing
         };
@@ -763,7 +825,7 @@ struct Solver {
             if (nd) { for (int i = 0; i < nb * nA; i++) sig[i] = ldf(nd->reg + i); for (int b = 0; b < nb; b++) regretMatch(sig + b * nA, nA, sig + b * nA); } else for (int i = 0; i < nb * nA; i++) sig[i] = 1.0f / nA;
             const u8* bk = cx.vb[st - 1];
             float* va[MAXA]; int foldA = -1; float foldVal = -(s.contrib[p] + ante[p]);
-            for (int a = 0; a < nA; a++) { if (acts[a].type == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; continue; } PS s2 = s; int res = applyPost(s2, acts[a]); va[a] = child(a, s2, res); }
+            for (int a = 0; a < nA; a++) { if (acts[a].type == A_FOLD && !cfg.hasBonus && !cfg.icm) { va[a] = nullptr; foldA = a; continue; } PS s2 = s; int res = applyPost(s2, acts[a]); va[a] = child(a, s2, res); }
             memset(acc, 0, sizeof(float) * nb * nA);
             switch (nA) {
                 case 1: dispatchPost<1>(cx, bk, sig, acc, v, va, foldA, foldVal); break;
@@ -796,7 +858,7 @@ struct Solver {
     void flushAll(WBuf& B) { for (int si : B.used) { WSlot& sl = B.slot[si]; if (sl.di >= 0) { flushSlot(sl); sl.di = -1; } } B.used.clear(); B.since = 0; }
     float* travPre(Ctx& cx, int id) {
         PreNode& n = g.nodes[id]; const PState& s = n.st; int me = cx.trav;
-        if (n.type == T_FOLDWIN) { int w = __builtin_ctz((u32)(((1 << N) - 1) & ~s.folded)); if (w == me) return constant(cx, winAlone(w, s.bet, s.dead, s.ante, false)); return constant(cx, -(s.bet[me] + s.ante[me]) + cfg.bonus[w][me]); }
+        if (n.type == T_FOLDWIN) { int w = __builtin_ctz((u32)(((1 << N) - 1) & ~s.folded)); return constant(cx, foldWinValue(cx, me, w, s.bet, s.dead, s.ante, false)); }
         if (n.type == T_SHOW) return showdown(cx, s.bet, (u32)(((1 << N) - 1) & ~s.folded), s.dead, s.ante, true);
         if (n.type == T_FLOP) return enterFlop(cx, n);
         int p = n.player, nA = n.nA; float* R = &reg[off[n.di]]; NodeLock& L = lockOf(n.di);
@@ -805,7 +867,7 @@ struct Solver {
             for (int i = 0; i < NC * nA; i++) sig[i] = ldf(R + i);
             for (int c = 0; c < NC; c++) regretMatch(sig + c * nA, nA, sig + c * nA);
             float* va[MAXA]; int foldA = -1; float foldVal = -(s.bet[me] + s.ante[me]);
-            for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD && !cfg.hasBonus) { va[a] = nullptr; foldA = a; } else va[a] = travPre(cx, n.child[a]); }
+            for (int a = 0; a < nA; a++) { if (n.atype[a] == A_FOLD && !cfg.hasBonus && !cfg.icm) { va[a] = nullptr; foldA = a; } else va[a] = travPre(cx, n.child[a]); }
             memset(acc, 0, sizeof(float) * NC * nA); memset(cnt, 0, sizeof(float) * NC); if (cx.collect) memset(esum, 0, sizeof(float) * NC * nA);
             if (cx.collect) switch (nA) {
                 case 1: dispatchPre<1, true>(cx, sig, acc, esum, cnt, v, va, foldA, foldVal); break;

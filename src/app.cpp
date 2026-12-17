@@ -24,7 +24,7 @@ typedef int sock_t;
 #include <ctime>
 #include "engine.h"
 extern const char* PAGE_HTML;
-#define APP_VERSION "v1.2"
+#define APP_VERSION "v1.3 ICM"
 
 // ---------------------------------------------------------------- files
 static string baseDir = ".";
@@ -114,19 +114,43 @@ static string nodeJson(int id) {
     o += "],\"ev\":["; for (int c = 0; c < NC; c++) for (int a = 0; a < nA; a++) { o += (c + a) ? "," : ""; o += En[c] > 0 ? num(E[c * nA + a] / En[c], 3) : "null"; }
     return o + "]}";
 }
+// every decision that comes up at least 1 time in 5,000, most frequent first: how often it comes up and what the seat does there
+struct OvRow { int id; double cu, range, f[MAXA]; };
+static void ovWalk(int id, vector<vector<float>>& reach, double cu, vector<OvRow>& out) {
+    PreNode& n = S->g.nodes[id]; if (n.type != T_DECIDE || cu < 2e-4 || out.size() > 20000) return; int nA = n.nA, p = n.player;
+    vector<float> sg(NC * nA); S->avgStrategy(id, sg.data()); OvRow r; r.id = id; r.cu = cu; double tot = 0, act[MAXA] = {0};
+    for (int c = 0; c < NC; c++) { double w = CLS_COMBOS[c] * reach[p][c]; tot += w; for (int a = 0; a < nA; a++) act[a] += w * sg[c * nA + a]; }
+    r.range = tot / 1326.0; for (int a = 0; a < nA; a++) r.f[a] = tot > 0 ? act[a] / tot : 0; out.push_back(r);
+    vector<float> keep = reach[p];
+    for (int a = 0; a < nA; a++) { if (r.f[a] < 1e-4) continue; for (int c = 0; c < NC; c++) reach[p][c] = keep[c] * sg[c * nA + a]; ovWalk(n.child[a], reach, cu * r.f[a], out); }
+    reach[p] = keep;
+}
+static string overviewJson() {
+    if (!S) return "[]"; Game& g = S->g; vector<vector<float>> reach(g.N, vector<float>(NC, 1.0f)); vector<OvRow> rows; ovWalk(0, reach, 1.0, rows);
+    stable_sort(rows.begin(), rows.end(), [](const OvRow& a, const OvRow& b) { return a.cu > b.cu; }); if (rows.size() > 400) rows.resize(400);
+    string o = "[";
+    for (size_t k = 0; k < rows.size(); k++) { OvRow& r = rows[k]; PreNode& n = g.nodes[r.id]; o += k ? "," : ""; o += "{\"id\":" + to_string(r.id) + ",\"seat\":" + to_string(n.player) + ",\"pos\":\"" + g.names[n.player] + "\",\"cu\":" + num(r.cu, 5) + ",\"range\":" + num(r.range, 4) + ",\"line\":[";
+        vector<int> chain; for (int x = r.id; x >= 0; x = g.nodes[x].parent) chain.push_back(x); reverse(chain.begin(), chain.end());
+        for (size_t i = 0; i + 1 < chain.size(); i++) { PreNode& pn = g.nodes[chain[i]]; int a = g.nodes[chain[i + 1]].pact; o += i ? "," : ""; o += "{\"pos\":\"" + g.names[pn.player] + "\",\"label\":\"" + actLabel(g, pn, a) + "\",\"t\":" + to_string(pn.atype[a]) + "}"; }
+        o += "],\"acts\":["; for (int a = 0; a < n.nA; a++) { o += a ? "," : ""; o += "{\"label\":\"" + actLabel(g, n, a) + "\",\"t\":" + to_string(n.atype[a]) + ",\"f\":" + num(r.f[a], 4) + "}"; } o += "]}"; }
+    return o + "]";
+}
 static string statusJson() {
     string o = "{\"state\":" + to_string(state.load()) + ",\"version\":\"" APP_VERSION "\",\"prep\":" + num(prepPct.load(), 3);
     if (state == ST_ERROR) o += ",\"error\":\"" + jesc(errMsg) + "\"";
     if (S && (state == ST_RUN || state == ST_READY)) { double mx = 0, rate, startElapsed; { lock_guard<mutex> lk(statMu); for (int p = 0; p < S->N; p++) mx = max(mx, gains[p]); rate = ::rate; startElapsed = ::startElapsed; }
         o += ",\"name\":\"" + jesc(curName) + "\",\"file\":\"" + jesc(curFile.substr(curFile.find_last_of("/\\") + 1)) + "\",\"deals\":" + num((double)S->iters.load(), 0) + ",\"elapsed\":" + num(S->elapsed, 1) + ",\"started\":" + num(startElapsed, 1) + ",\"maxSeconds\":" + num(S->cfg.maxSeconds, 0) + ",\"rate\":" + num(rate, 0)
-            + ",\"memMB\":" + num(S->postBytes.load() / 1048576.0 + S->reg.size() * 20.0 / 1048576.0, 1) + ",\"memFull\":" + (S->memFull.load() ? "true" : "false") + ",\"gain\":" + num(mx, 3) + ",\"players\":" + to_string(S->N) + ",\"decisions\":" + to_string(S->g.nDecide) + ",\"config\":" + curCfg; }
+            + ",\"memMB\":" + num(S->postBytes.load() / 1048576.0 + S->reg.size() * 20.0 / 1048576.0, 1) + ",\"memFull\":" + (S->memFull.load() ? "true" : "false") + ",\"gain\":" + num(mx, 3) + ",\"players\":" + to_string(S->N) + ",\"decisions\":" + to_string(S->g.nDecide) + ",\"config\":" + curCfg;
+        if (S->cfg.icm) { o += ",\"prize\":["; for (int p = 0; p < S->N; p++) { o += p ? "," : ""; o += num(S->icmStart[p] * S->icmScale, 2); } o += "]"; } }
     return o + "}";
 }
 static string estimateJson(const string& body) {
     bool ok; JV j = parseJson(body, &ok); if (!ok) return "{\"error\":\"bad setup\"}"; Game g; g.cfg = configFromJson(j); g.maxNodes = 1500000; g.buildTree();
     size_t cells = 0; int np[MAXN + 1] = {0}; for (auto& n : g.nodes) { if (n.type == T_DECIDE) cells += (size_t)NC * n.nA; if (n.type == T_FLOP) np[__builtin_popcount((u32)(((1 << g.N) - 1) & ~n.st.folded))]++; }
     string o = "{\"tooBig\":" + string(g.tooBig ? "true" : "false") + ",\"decisions\":" + to_string(g.nDecide) + ",\"flops\":" + to_string(g.nFlopTerm) + ",\"preMB\":" + num(cells * 20.0 / 1048576.0 + g.nodes.size() * sizeof(PreNode) / 1048576.0, 1) + ",\"byPlayers\":[";
-    for (int k = 2; k <= g.N; k++) { o += k > 2 ? "," : ""; o += to_string(np[k]); } return o + "]}";
+    for (int k = 2; k <= g.N; k++) { o += k > 2 ? "," : ""; o += to_string(np[k]); } o += "]";
+    if (g.cfg.icm) { double st[MAXN], eq[MAXN], tot = 0; for (int p = 0; p < g.N; p++) st[p] = g.cfg.stack[p]; icmAfterHand(g.cfg, st, eq); for (float x : g.cfg.payouts) tot += x; o += ",\"icm\":["; for (int p = 0; p < g.N; p++) { o += p ? "," : ""; o += num(100 * eq[p] / tot, 2); } o += "]"; }
+    return o + "}";
 }
 static string listJson() {
     string o = "["; bool first = true; for (auto& f : listSolves()) { string cj; u64 it; double secs; if (!Solver::readHeader(solvesDir() + "/" + f, cj, it, secs)) continue; JV j = parseJson(cj);
@@ -196,6 +220,7 @@ int main(int argc, char** argv) {
                 else if (r == "/node") { if (state == ST_RUN || state == ST_READY) respond(c, 200, "application/json", nodeJson(atoi(qp(path, "id").c_str()))); else respond(c, 200, "application/json", "{\"error\":\"nothing loaded\"}"); }
                 else if (r == "/start") { if (startNew(body, err)) respond(c, 200, "text/plain", "ok"); else respond(c, 400, "text/plain", err); }
                 else if (r == "/stop") { stopSolve(); respond(c, 200, "text/plain", "ok"); }
+                else if (r == "/overview") { if (state == ST_RUN || state == ST_READY) respond(c, 200, "application/json", overviewJson()); else respond(c, 200, "application/json", "[]"); }
                 else if (r == "/list") respond(c, 200, "application/json", listJson());
                 else if (r == "/load") { if (loadFile(qp(path, "file"), err)) respond(c, 200, "text/plain", "ok"); else respond(c, 400, "text/plain", err); }
                 else if (r == "/resume") { if (S && state == ST_READY) { joinRunner(); double secs = atof(qp(path, "secs").c_str()); S->cfg.maxSeconds = secs > 0 ? S->elapsed + secs : 0; S->cfg.maxIters = 0; int th = atoi(qp(path, "threads").c_str()); if (th > 0) S->cfg.threads = th; state = ST_RUN; runner = thread(runLoop); respond(c, 200, "text/plain", "ok"); } else respond(c, 400, "text/plain", "Open a saved solve first."); }

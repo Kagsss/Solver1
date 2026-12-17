@@ -33,8 +33,7 @@ int main(int argc, char** argv) {
     for (long it = 1; it <= M; it++) { int deck[52]; for (int i = 0; i < 52; i++) deck[i] = i; for (int i = 0; i < 5 + 2 * N; i++) swap(deck[i], deck[i + rng.below(52 - i)]);
         int cls[MAXN]; u32 rank[MAXN]; for (int p = 0; p < N; p++) { int h[7] = {deck[0], deck[1], deck[2], deck[3], deck[4], deck[5 + 2 * p], deck[6 + 2 * p]}; rank[p] = evalCards(h, 7); cls[p] = HCLS[HIDX[h[5]][h[6]]]; }
         double reach[MAXN], util[MAXN]; for (int p = 0; p < N; p++) reach[p] = 1; walk(0, cls, rank, reach, util, (double)it); }
-    static const char* L = "FXCRA";
-    for (int id = 0; id < (int)g.nodes.size(); id++) { PreNode& n = g.nodes[id]; if (n.type != T_DECIDE) continue; string path; { vector<char> v; for (int x = id; g.nodes[x].parent >= 0; x = g.nodes[x].parent) v.push_back(L[g.nodes[g.nodes[x].parent].atype[g.nodes[x].pact]]); path.assign(v.rbegin(), v.rend()); }
+    for (int id = 0; id < (int)g.nodes.size(); id++) { PreNode& n = g.nodes[id]; if (n.type != T_DECIDE) continue; string path; { vector<char> v; for (int x = id; g.nodes[x].parent >= 0; x = g.nodes[x].parent) v.push_back(actLetter(g.nodes[g.nodes[x].parent].atype, g.nodes[x].pact)); path.assign(v.rbegin(), v.rend()); }
         printf("{\"path\":\"%s\",\"seat\":%d,\"acts\":[", path.c_str(), n.player); for (int a = 0; a < n.nA; a++) printf("%s[%d,%.3f]", a ? "," : "", n.atype[a], n.ato[a]); printf("],\"strat\":[");
         for (int c = 0; c < NC; c++) { double s = 0; for (int a = 0; a < n.nA; a++) s += A[n.di][c * n.nA + a]; for (int a = 0; a < n.nA; a++) printf("%s%.4f", c + a ? "," : "", s > 0 ? A[n.di][c * n.nA + a] / s : 1.0 / n.nA); } printf("]}\n"); }
     return 0;

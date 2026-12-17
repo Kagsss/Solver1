@@ -1,7 +1,7 @@
 // Command-line tool around the engine: tree sizes, solving, dumping results, self-tests.
 #include "engine.h"
 static string readFile(const string& p) { FILE* f = fopen(p.c_str(), "rb"); if (!f) return ""; string s; char b[65536]; size_t k; while ((k = fread(b, 1, sizeof b, f)) > 0) s.append(b, k); fclose(f); return s; }
-static string pathOf(const Game& g, int id) { vector<string> parts; static const char* L = "FXCRA"; for (int x = id; g.nodes[x].parent >= 0; x = g.nodes[x].parent) { const PreNode& p = g.nodes[g.nodes[x].parent]; parts.push_back(string(1, L[p.atype[g.nodes[x].pact]])); } string s; for (auto it = parts.rbegin(); it != parts.rend(); ++it) s += *it; return s; }
+static string pathOf(const Game& g, int id) { vector<string> parts; for (int x = id; g.nodes[x].parent >= 0; x = g.nodes[x].parent) { const PreNode& p = g.nodes[g.nodes[x].parent]; parts.push_back(string(1, actLetter(p.atype, g.nodes[x].pact))); } string s; for (auto it = parts.rbegin(); it != parts.rend(); ++it) s += *it; return s; }
 static void treeStats(Game& g) {
     int byType[4] = {0}; for (auto& n : g.nodes) byType[n.type]++; int np[MAXN + 1] = {0}; for (auto& n : g.nodes) if (n.type == T_FLOP) np[__builtin_popcount((u32)(((1 << g.N) - 1) & ~n.st.folded))]++;
     printf("nodes %zu  decisions %d  foldwins %d  flop-terminals %d  allin-showdowns %d\n", g.nodes.size(), byType[0], byType[1], byType[2], byType[3]);
@@ -65,6 +65,16 @@ int main(int argc, char** argv) {
             vector<double> before; simulate(have, before);
             for (int w = 0; w < N; w++) { if (have[w]) continue; vector<int> h2 = have; h2[w] = 1; vector<double> after; simulate(h2, after); double sum = 0; for (int i = 0; i < N; i++) { worst = max(worst, fabs((after[i] - before[i]) - c.bonus[w][i]) / X); sum += c.bonus[w][i]; } worstSum = max(worstSum, fabs(sum)); break; } }
         printf("squid test: 40 random tables; largest gap between the value table and simulation %.3f of one squid; payments add to zero within %.5f\n", worst, worstSum); return worst < 0.05 && worstSum < 1e-3 ? 0 : 1; }
+    if (cmd == "icmtest") { // prize shares: fixed stack sets (to compare with the reference program) and random ones against a plain simulation of who goes out next
+        auto show = [](vector<double> st, vector<float> pz) { Config c; c.N = (int)st.size(); for (int i = 0; i < c.N; i++) c.stack[i] = (float)st[i]; c.payouts = pz; c.icm = true; double eq[MAXN]; icmAfterHand(c, st.data(), eq); for (int i = 0; i < c.N; i++) printf("%.4f ", eq[i]); printf("\n"); };
+        if (argc > 2 && !strcmp(argv[2], "numbers")) { show({50, 30, 20}, {50, 30, 20}); show({5000, 3000, 1500, 500}, {50, 30, 20}); show({10, 10, 10, 10}, {65, 35}); show({40, 25, 20, 10, 5}, {40, 30, 20, 10}); show({9, 8, 7, 6, 5, 4, 3, 2, 1}, {30, 20, 14, 10, 8, 6, 5, 4, 3}); return 0; }
+        Rng r; r.seed(77); double worst = 0, worstSum = 0;
+        for (int t = 0; t < 30; t++) { int N = 2 + r.below(8), np = 1 + r.below(N); double st[MAXN], eq[MAXN], T = 0, P = 0; vector<float> pz; for (int k = 0; k < np; k++) pz.push_back((float)(1 + r.below(50))); sort(pz.rbegin(), pz.rend()); for (float x : pz) P += x;
+            for (int i = 0; i < N; i++) { st[i] = 1 + r.below(60); T += st[i]; } icmShares(st, N, pz.data(), np, eq); double sum = 0; for (int i = 0; i < N; i++) sum += eq[i]; worstSum = max(worstSum, fabs(sum - P) / P);
+            // simulation: the next place goes to a seat picked in proportion to its chips among the seats not placed yet
+            vector<double> sim(N, 0); const int R = 300000; for (int k = 0; k < R; k++) { bool used[MAXN] = {false}; double left = T; for (int pl = 0; pl < np; pl++) { double u = r.unit() * left; int w = -1; for (int i = 0; i < N; i++) if (!used[i]) { w = i; u -= st[i]; if (u < 0) break; } used[w] = true; left -= st[w]; sim[w] += pz[pl]; } }
+            for (int i = 0; i < N; i++) worst = max(worst, fabs(sim[i] / R - eq[i]) / P); }
+        printf("prize share test: 30 random tables; largest gap between the formula and simulation %.4f of the prize pool; shares add up to the prize pool within %.6f\n", worst, worstSum); return worst < 0.004 && worstSum < 1e-9 ? 0 : 1; }
     if (cmd == "tabletest") { // the stored flop and turn tables against a direct count on random boards
         if (!loadTables(argc > 2 ? argv[2] : "preflop_tables.bin")) { printf("no tables\n"); return 1; } Rng r; r.seed(5); double worstT = 0, worstF = 0; vector<u32> rk(NH); vector<float> hs(NH);
         for (int it = 0; it < 60; it++) { int b[5]; for (int i = 0; i < 4; i++) { again: b[i] = r.below(52); for (int j = 0; j < i; j++) if (b[j] == b[i]) goto again; }
@@ -80,7 +90,7 @@ int main(int argc, char** argv) {
         if (!resume.empty() && S.load(resume)) printf("resumed at %llu iterations\n", (unsigned long long)S.iters.load());
         u64 last = S.iters.load(); double lastT = S.elapsed, lastPrint = -100;
         S.run([&] { if (S.elapsed - lastPrint < 10) return; lastPrint = S.elapsed; u64 it = S.iters.load(); double g[MAXN]; S.deviationGain(g); double mx = 0; for (int p = 0; p < S.N; p++) mx = max(mx, g[p]);
-            printf("%7.0fs  %10llu deals  %7.0f/s  postflop %6.1f MB (%llu nodes)  gain %.2f bb/100\n", S.elapsed.load(), (unsigned long long)it, (it - last) / max(1e-9, S.elapsed - lastT), S.postBytes.load() / 1048576.0, (unsigned long long)S.postNodes.load(), mx); fflush(stdout); last = it; lastT = S.elapsed; });
+            printf("%7.0fs  %10llu deals  %7.0f/s  postflop %6.1f MB (%llu nodes)  gain %.2f /100\n", S.elapsed.load(), (unsigned long long)it, (it - last) / max(1e-9, S.elapsed - lastT), S.postBytes.load() / 1048576.0, (unsigned long long)S.postNodes.load(), mx); fflush(stdout); last = it; lastT = S.elapsed; });
         S.save(out, cj, true); summary(S, 2); return 0; }
     if (cmd == "post") { // debug: current postflop strategy by hand group along one line; usage: pre post file.sol <preflop path> [postflop action indexes]
         string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) return 1; Solver S; S.cfg = configFromJson(parseJson(cj)); S.prepare(1, nullptr); S.load(argv[2]); string want = argc > 3 ? argv[3] : "";

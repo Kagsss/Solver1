@@ -62,4 +62,120 @@ plays first in (%)       UTG     HJ     CO    BTN     SB
 no ante                 17.6   21.3   28.3   43.3   43.4
 BB ante 1bb             21.8   26.2   35.6   51.3   53.3
 0.25bb ante each        23.4   29.3   38.0   54.7   57.1
+11. Tournament prizes (ICM)
+   prize share test: 30 random tables; largest gap between the formula and simulation 0.0019 of the prize pool; shares add up to the prize pool within 0.000000
+   prize shares for five fixed tables: the engine and the reference program print the same numbers (first: 38.3929 32.7500 28.8571 )
+   heads-up 10 bb, prizes 65/35 (must match the chip game: two players left always split the same way)
+   jam: solver 58.2%  reference 58.1%  hands different 0.3%
+   call: solver 37.4%  reference 37.3%  hands different 0.1%
+   three players 15 / 8 / 12, winner takes all (must match game 5 solved for chips)
+   largest difference in any spot: 1.3% of hands
+   weighted by how often each spot comes up: 0.1% of hands played differently
+   three players 15 / 8 / 12, big blind ante, prizes 50/30/20, against the reference solver
+line     seat  reference                      solver                         hands differ
+(start)  0     F 48.3 A 51.7                  F 47.8 A 52.2                    2.8%
+A        1     F 85.8 C 14.2                  F 85.3 C 14.7                    0.6%
+F        1     F 30.0 A 70.0                  F 29.8 A 70.2                    3.8%
+AC       2     F 88.3 C 11.7                  F 88.5 C 11.5                    0.9%
+AF       2     F 84.0 C 16.0                  F 84.2 C 15.8                    0.5%
+FA       2     F 53.5 C 46.5                  F 53.7 C 46.3                    0.5%
+largest difference in any spot: 3.8% of hands
+weighted by how often each spot comes up: 1.9% of hands played differently
+   bubble: four players 9 / 6 / 20 / 12, big blind ante, three places paid 50/30/20, against the reference solver (12 million reference deals)
+line     seat  reference                      solver                         hands differ
+(start)  0     F 71.9 A 28.1                  F 70.6 A 29.4                    3.9%
+A        1     F 94.6 C  5.4                  F 94.6 C  5.4                    0.2%
+F        1     F 68.9 A 31.1                  F 68.7 A 31.3                    1.7%
+AC       2     F 93.4 C  4.8 A  1.8           F 94.5 C  4.0 A  1.5             2.9%
+AF       2     F 89.0 C  6.9 A  4.1           F 88.8 C 10.4 A  0.8             4.6%
+FA       2     F 82.2 C 15.0 A  2.8           F 81.9 C 18.1 A  0.0             3.6%
+FF       2     F  0.0 A 100.0                 F  0.0 A 100.0                   0.0%
+ACA      3     F 91.7 C  8.3                  F 97.8 C  2.2                    6.5%
+ACC      3     F 89.7 C  5.6 A  4.7           F 97.5 C  0.6 A  1.9             9.2%
+ACF      3     F 95.0 C  5.0                  F 94.2 C  5.8                    1.4%
+AFA      3     F 98.2 C  1.8                  F 98.3 C  1.7                    0.2%
+AFC      3     F 98.0 C  0.4 A  1.6           F 98.2 C  0.5 A  1.3             0.6%
+AFF      3     F 91.4 C  8.6                  F 91.6 C  8.4                    0.3%
+FAA      3     F 95.8 C  4.2                  F 96.1 C  3.9                    1.1%
+FAC      3     F 92.0 C  5.1 A  2.9           F 92.2 C  5.6 A  2.2             2.6%
+FAF      3     F 75.3 C 24.7                  F 76.0 C 24.0                    1.7%
+FFA      3     F 95.0 C  5.0                  F 95.4 C  4.6                    0.5%
+ACCA     2     F  0.0 C 100.0                 F  0.5 C 99.5                    0.5%
+AFCA     2     F  0.1 C 99.9                  F  0.0 C 100.0                   0.1%
+FACA     2     F 28.8 C 71.2                  F 30.3 C 69.7                   23.5%
+largest difference in any spot: 23.5% of hands
+weighted by how often each spot comes up: 2.0% of hands played differently
+   (lines with large differences here, ACA, ACC and FACA, each come up in fewer than 1 hand in 1,000)
+12. Tournament prizes with raise trees
+   three players 30 / 16 / 22, two open sizes, 3-bets, limps and all-ins, prizes 50/30/20, no betting after the flop, against the reference solver (24 million hands, reference 80 million)
+line     seat  reference                      solver                         hands differ
+(start)  0     F 55.9 R  0.0 S  8.6 A 35.4    F 56.4 R  0.0 S  8.1 A 35.4      3.7%
+A        1     F 90.4 C  9.6                  F 90.3 C  9.7                    0.4%
+F        1     F  3.9 C 68.3 R  0.0 S  0.0 A 27.7 F  5.0 C 66.1 R  0.0 S  0.0 A 28.8   4.9%
+R        1     F 32.2 C 59.1 R  4.0 A  4.7    F 37.7 C 52.5 R  3.0 A  6.8     22.4%
+S        1     F 52.9 C 37.9 A  9.2           F 53.1 C 37.2 A  9.6             5.1%
+AC       2     F 94.1 C  5.9                  F 94.1 C  5.9                    0.0%
+AF       2     F 90.2 C  9.8                  F 90.3 C  9.7                    0.2%
+FA       2     F 73.7 C 26.3                  F 74.1 C 25.9                    0.8%
+FC       2     X 49.0 R 15.3 A 35.8           X 48.2 R 15.5 A 36.3             8.8%
+FR       2     F  1.3 C 60.7 R  3.5 A 34.4    F  0.0 C 60.9 R  1.0 A 38.1     25.2%
+FS       2     F  3.2 C 65.5 R  2.6 A 28.7    F  2.8 C 63.1 R  1.6 A 32.5     24.4%
+RA       2     F 90.2 C  4.6 A  5.3           F 89.4 C  1.9 A  8.6             8.8%
+RC       2     F  0.0 C 88.7 R  5.2 A  6.1    F  0.3 C 89.3 R  4.4 A  5.9     10.3%
+RF       2     F  0.0 C 96.2 R  1.9 A  1.9    F  0.1 C 96.1 R  3.0 A  0.8      3.5%
+RR       2     F 84.2 C 13.4 A  2.4           F 91.2 C  8.4 A  0.4            12.9%
+SA       2     F 94.0 C  3.4 A  2.6           F 93.6 C  3.4 A  3.0             1.6%
+SC       2     F  3.3 C 84.8 A 11.9           F  3.0 C 85.3 A 11.8             5.4%
+SF       2     F  0.0 C 96.1 R  3.0 A  0.9    F  0.0 C 96.5 R  2.7 A  0.9      1.8%
+FCA      1     F 83.3 C 16.7                  F 83.3 C 16.7                    0.1%
+FCR      1     F 46.2 C 40.2 A 13.6           F 45.5 C 41.1 A 13.4             6.4%
+SAA      0     F 81.2 C 18.8                  F 81.9 C 18.1                    0.8%
+SAC      0     F 80.4 C  2.2 A 17.4           F 80.6 C  1.5 A 17.9             0.9%
+SAF      0     F 70.0 C 30.0                  F 71.5 C 28.5                    1.6%
+SCA      0     F 78.4 C  9.2 A 12.4           F 79.2 C 10.5 A 10.2            16.3%
+SFA      0     F 77.7 C 22.3                  F 78.1 C 21.9                    9.2%
+SFR      0     F 45.8 C 37.5 A 16.7           F 48.4 C 35.7 A 16.0            19.7%
+FCRA     2     F 58.7 C 41.3                  F 58.5 C 41.5                    1.9%
+FRRA     2     F 34.2 C 65.8                  F 28.2 C 71.8                   34.1%
+FSRA     2     F 30.2 C 69.8                  F 23.2 C 76.8                   34.7%
+RACA     2     F  6.1 C 93.9                  F  2.4 C 97.6                    8.5%
+RCAA     1     F 97.4 C  2.6                  F 100.0 C  0.0                   2.6%
+RCAC     1     F 93.9 C  6.1                  F 100.0 C  0.0                   6.1%
+RCAF     1     F 83.1 C 16.9                  F 91.0 C  9.0                   12.3%
+RCRA     1     F 96.4 C  3.6                  F 99.9 C  0.1                    3.7%
+RCRC     1     F 71.3 C 22.6 A  6.1           F 59.7 C 38.5 A  1.8            37.0%
+RCRF     1     F 46.8 C 51.4 A  1.8           F 44.9 C 54.0 A  1.1            32.9%
+RRAA     1     F 76.0 C 24.0                  F 62.2 C 37.8                   15.2%
+RRAC     1     F 69.3 C 30.7                  F 39.2 C 60.8                   44.7%
+RRAF     1     F  0.1 C 99.9                  F 11.5 C 88.5                   11.5%
+RRCA     1     F 31.3 C 68.7                  F 39.3 C 60.7                   20.9%
+RRCR     1     F 27.0 C 34.3 A 38.6           F 28.8 C 33.7 A 37.5            41.0%
+RRFA     1     F 16.8 C 83.2                  F 17.4 C 82.6                    7.7%
+RRFR     1     F 14.8 C 60.3 A 24.9           F  2.5 C 69.2 A 28.4            21.6%
+SACA     2     F  0.0 C 100.0                 F  0.0 C 100.0                   0.0%
+SCAA     1     F 100.0 C  0.0                 F 100.0 C  0.0                   0.0%
+SCAC     1     F 100.0 C  0.0                 F 100.0 C  0.0                   0.0%
+SCAF     1     F 80.5 C 19.5                  F 79.5 C 20.5                    1.9%
+SFRA     2     F 44.8 C 55.2                  F 47.8 C 52.2                   18.3%
+RCRAC    2     F 35.6 C 64.4                  F 66.0 C 34.0                   36.7%
+RCRAF    2     F 23.7 C 76.3                  F 31.7 C 68.3                   18.3%
+RCRCA    2     F  5.1 C 23.4 A 71.4           F  7.3 C  9.2 A 83.5            32.9%
+RCRFA    2     F  0.0 C 100.0                 F  0.7 C 99.3                    0.7%
+RRCAC    2     F 53.8 C 46.2                  F 48.0 C 52.0                   29.1%
+RRCAF    2     F 44.8 C 55.2                  F 30.4 C 69.6                   34.9%
+RRCRA    2     F 28.4 C 25.6 A 46.0           F 24.9 C 22.0 A 53.1            56.0%
+RRCRC    2     F 22.8 C 17.9 A 59.3           F 20.5 C 17.7 A 61.8            45.0%
+RRCRF    2     F  8.7 C 44.6 A 46.7           F 28.0 C 41.5 A 30.5            61.7%
+largest difference in any spot: 61.7% of hands
+weighted by how often each spot comes up: 3.5% of hands played differently
+   (the lines R, FR, FS, RR and others with large differences follow a 2x open, which both solvers use 0.0% of the time here, so they almost never come up)
+   the same table with the postflop model: winner takes all against the chip game (500,000 hands each, one core)
+line     seat  reference                      solver                         hands differ
+(start)  0     F 59.3 R 25.7 S  3.7 A 11.4    F 59.0 R 25.8 S  3.1 A 12.1      4.8%
+A        1     F 80.0 C 20.0                  F 79.9 C 20.1                    1.7%
+F        1     F 16.8 C 41.5 R  6.2 S  3.3 A 32.2 F 15.7 C 40.1 R  6.3 S  4.2 A 33.7  11.7%
+R        1     F 67.2 C  6.8 R  2.1 A 23.9    F 67.2 C  6.5 R  1.2 A 25.1      3.0%
+S        1     F 70.0 C  5.9 A 24.0           F 70.6 C  5.6 A 23.7             3.3%
+weighted by how often each spot comes up: 6.1% of hands played differently
+   chip games set up the v1.2 way: 7 of 7 fixed-seed solves are byte-for-byte the same as v1.2
 done
