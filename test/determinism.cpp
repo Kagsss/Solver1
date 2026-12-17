@@ -13,6 +13,10 @@ static const char* CONFIGS[] = {
     "{\"players\":3,\"stack\":50}",
     "{\"players\":6,\"stack\":100,\"limpMode\":0,\"coldCallMask\":8,\"rakePct\":5,\"rakeCap\":0.6,\"flopTurnGroups\":12,\"riverGroups\":20,\"strongSplit\":3}",
     "{\"players\":4,\"stacks\":[23,100,7.5,41],\"anteType\":3,\"ante\":1,\"limpMode\":2}",
+    // squid / stand-up games the way the app sets them up: everyone may limp, 2x open, all-in at any depth
+    "{\"players\":4,\"stack\":100,\"limpMode\":2,\"openSize\":2,\"jamBelow\":100000,\"maxCallers\":3,\"squidGame\":{\"value\":5,\"have\":[0,1,0,0]}}",
+    "{\"players\":4,\"stack\":60,\"limpMode\":2,\"openSize\":2,\"jamBelow\":100000,\"maxCallers\":3,\"squidGame\":{\"value\":4,\"have\":[0,2,0,1],\"total\":6,\"cap\":0,\"first\":1,\"rising\":1}}",
+    "{\"players\":3,\"stacks\":[15,8,12],\"pushFold\":1,\"anteType\":2,\"ante\":1,\"rakePct\":0,\"squidGame\":{\"value\":3,\"have\":[0,1,0],\"chop\":1}}",
 };
 int main(int argc, char** argv) {
     if (argc < 2) return 9; int deals = argc > 2 ? atoi(argv[2]) : 5000; initEngine();

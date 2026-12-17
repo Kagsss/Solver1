@@ -1,5 +1,5 @@
 Build (Linux, for testing):   python3 tools/mkpage.py ui/index.html build/page.cpp && g++ -O3 -march=native -std=c++17 -pthread src/app.cpp build/page.cpp -o PreflopSolver
-Command-line tool:            g++ -O3 -march=native -std=c++17 -pthread src/main.cpp -o pre     (pre tree|solve|show|dump|chiptest|tabletest|squidtest|squidtest2)
+Command-line tool:            g++ -O3 -march=native -std=c++17 -pthread src/main.cpp -o pre     (pre tree|solve|show|dump|chiptest|tabletest|squidtest|squidtest2|icmtest)
 Windows programs:             pip install ziglang, then tools/package.sh
 All checks:                   tools/runtests.sh "<MonkerViewer ranges folder>"
 Threading checks:             g++ -O2 -g -fsanitize=thread -std=c++17 -pthread test/thread_stress.cpp -o st && ./st 4 15     (also without -fsanitize; add a third number for a memory limit in MB)

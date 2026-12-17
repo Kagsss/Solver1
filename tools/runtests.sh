@@ -44,4 +44,21 @@ say "10. Threading: checkpoints, counters, continue (4 workers); memory limit; t
 $CXX $ROOT/test/thread_stress.cpp -o st || exit 1; $CXX $ROOT/test/memlimit_check.cpp -o ml || exit 1; g++ -O2 -g -fsanitize=thread -std=c++17 -pthread -Wno-array-bounds $ROOT/test/thread_stress.cpp -o st_tsan || exit 1
 ./st 4 4 | sed 's/^/   /' | tee -a $S; ./st 4 4 0.2 | sed 's/^/   /' | tee -a $S; ./ml | sed 's/^/   /' | tee -a $S
 ./st_tsan 4 15 > tsan.log 2>&1; say "   ThreadSanitizer reports: $(grep -c 'WARNING: ThreadSanitizer' tsan.log) ($(tail -1 tsan.log))"
+say "11. Tournament prizes (ICM)"
+$CXX $ROOT/test/icm_ref.cpp -o icmref || exit 1
+./pre icmtest | sed 's/^/   /' | tee -a $S; ./pre icmtest numbers > icm_a.txt; ./icmref numbers > icm_b.txt; cmp -s icm_a.txt icm_b.txt && say "   prize shares for five fixed tables: the engine and the reference program print the same numbers (first: $(head -1 icm_a.txt))" || say "   PRIZE SHARES DIFFER between the engine and the reference program"
+say "   heads-up 10 bb, prizes 65/35 (must match the chip game: two players left always split the same way)"
+echo '{"players":2,"stack":10,"pushFold":1,"rakePct":0,"icm":{"payouts":[65,35]},"threads":2,"maxIters":3000000}' > ih2.json; ./pre solve ih2.json ih2.sol > /dev/null 2>&1; ./pre dump ih2.sol > ih2.jsonl; python3 -I $ROOT/tools/pfcompare.py pf10_ref.txt ih2.jsonl | sed 's/^/   /' | tee -a $S
+say "   three players 15 / 8 / 12, winner takes all (must match game 5 solved for chips)"
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[100]},"threads":2,"maxIters":4000000}' > iw3.json; ./pre solve iw3.json iw3.sol > /dev/null 2>&1; ./pre dump iw3.sol > iw3.jsonl; python3 -I $ROOT/tools/refcompare.py pf3.jsonl iw3.jsonl | tail -2 | sed 's/^/   /' | tee -a $S
+say "   three players 15 / 8 / 12, big blind ante, prizes 50/30/20, against the reference solver"
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"threads":2,"maxIters":12000000}' > i3.json; ./icmref i3.json 20 > i3_ref.jsonl; ./pre solve i3.json i3.sol > /dev/null 2>&1; ./pre dump i3.sol > i3.jsonl; python3 -I $ROOT/tools/refcompare.py i3_ref.jsonl i3.jsonl | tee -a $S
+say "   bubble: four players 9 / 6 / 20 / 12, big blind ante, three places paid 50/30/20, against the reference solver"
+echo '{"players":4,"stacks":[9,6,20,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"threads":2,"maxIters":12000000}' > i4.json; ./icmref i4.json 20 > i4_ref.jsonl; ./pre solve i4.json i4.sol > /dev/null 2>&1; ./pre dump i4.sol > i4.jsonl; python3 -I $ROOT/tools/refcompare.py i4_ref.jsonl i4.jsonl | tee -a $S
+say "12. Tournament prizes with raise trees"
+say "   three players 30 / 16 / 22, two open sizes, 3-bets, limps and all-ins, prizes 50/30/20, no betting after the flop, against the reference solver"
+echo '{"players":3,"stacks":[30,16,22],"anteType":2,"ante":1,"rakePct":0,"limpMode":1,"openSizes":[2,2.5],"threeBetIPs":[2.5],"threeBetOOPs":[3],"jamBelow":40,"icm":{"payouts":[50,30,20]},"checkDown":1,"threads":2,"maxIters":24000000}' > m3.json; ./icmref m3.json 80 > m3_ref.jsonl; ./pre solve m3.json m3.sol > /dev/null 2>&1; ./pre dump m3.sol > m3.jsonl; python3 -I $ROOT/tools/refcompare.py m3_ref.jsonl m3.jsonl | tee -a $S
+say "   the same table with the postflop model: winner takes all against the chip game (500,000 hands each, one core)"
+B='"players":3,"stacks":[30,16,22],"anteType":2,"ante":1,"rakePct":0,"limpMode":1,"openSizes":[2,2.5],"threeBetIPs":[2.5],"threeBetOOPs":[3],"jamBelow":40,"threads":1,"maxIters":500000,"seed":5'
+echo "{$B}" > v3c.json; echo "{$B,\"icm\":{\"payouts\":[100]}}" > v3w.json; ./pre solve v3c.json v3c.sol > /dev/null 2>&1; ./pre solve v3w.json v3w.sol > /dev/null 2>&1; ./pre dump v3c.sol > v3c.jsonl; ./pre dump v3w.sol > v3w.jsonl; python3 -I $ROOT/tools/refcompare.py v3c.jsonl v3w.jsonl | awk 'NR<=6 || /weighted/' | tee -a $S
 say "done"

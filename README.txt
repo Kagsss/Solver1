@@ -1,10 +1,34 @@
-PREFLOP SOLVER - desktop app (v1.2)
+PREFLOP SOLVER - desktop app (v1.3)
 ===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.3: tournaments (ICM), squid games, charts
+--------------------------------------------------
+- Squid and stand-up games, vanilla and progressive, with whole sets solved one after another, and a Charts tab.
+  Both have their own sections below. Squid games are set up under Cash game, in the Rake box.
+- Setup starts with a switch: Cash game or Tournament. Each has its own quick starts.
+- The table is drawn on the Setup tab. Type each seat's stack on its seat.
+- Tournament: type the prizes, first place first (50, 30, 20), or press one of the prize buttons.
+  Every hand is then valued by prize money instead of chips (ICM), so ranges tighten near the bubble.
+  Each seat shows the share of the prize pool its stack is worth before the hand.
+- Raises: up to 3 open sizes and up to 3 three-bet sizes at once (type "2, 2.5"), plus limps, calls, 4-bets
+  and all-in. "Open all-in up to" and "Re-raise all-in up to" set the biggest stack that is offered a shove.
+  "Push or fold only" still gives the plain shove charts. Several sizes work in cash games too.
+- After the flop: the solver plays the rest of the hand with its simplified model (Quick, Standard, Detailed),
+  or pick "No betting, check it down" for the way HRC's basic mode values a call.
+- Results: the table shows the line of play, stacks and bets. "Every spot" lists each decision that comes up,
+  most frequent first, with a bar of what the seat does there; click one to jump to it.
+  Point at a hand for the EV of every action and how much better it is than folding.
+- With prizes, EV is in percent of the prize pool: +1.000 means the seat's share grew by one percent of the pool.
+- The seats at the table count as every player left in the tournament (final table, sit and go, last table
+  of a satellite). Players at other tables are not modelled yet.
+- A seat that loses all its chips is out. Two seats out in the same hand: the bigger starting stack finishes higher.
+- No rake in tournaments. Games set up the way v1.2 allowed give exactly the same answers as v1.2.
+The top of the page should say "v1.3". source\TEST_RESULTS.txt sections 11 and 12 have the checks.
 
 New in v1.2
 -----------
@@ -135,7 +159,7 @@ What it is and is not
 
 Squid and stand-up games
 ------------------------
-Setup tab, "Squid or stand-up game" (under Antes and rake).
+Setup tab, Cash game, "Squid or stand-up game" (in the Rake box).
 
 - Penalty: bb per squid, or type the dollars per squid and the big blind in
   dollars and it fills the bb in.

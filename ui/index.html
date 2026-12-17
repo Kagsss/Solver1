@@ -3,102 +3,133 @@
 <title>Preflop Solver</title>
 <link rel="icon" href="data:,">
 <style>
-:root{--bg:#1b1b1b;--panel:#272727;--panel2:#333;--line:#404040;--text:#ececec;--dim:#9c9c9c;--acc:#f0b400;
---fold:#3d7ab8;--call:#58b368;--r1:#ee6a50;--r2:#b0201f;--r3:#7a1218}
+:root{--ink:#0c1422;--panel:#131d30;--rise:#1a2740;--line:#27375a;--text:#e9eef7;--dim:#8d9cb9;--felt:#17553f;--felt2:#0f3d2d;--go:#37c487;--gold:#f2c14e;--bad:#ff8278;
+--fold:#3f73b3;--call:#3fae6a;--r1:#f2a13a;--r2:#ea6a36;--r3:#cf3030;--jam:#96205a;
+--num:Bahnschrift,"DIN Alternate","Roboto Condensed","Arial Narrow",sans-serif}
 *{box-sizing:border-box}
-html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:14px/1.4 Roboto,"Segoe UI",system-ui,Arial,sans-serif;font-variant-numeric:tabular-nums}
+html,body{margin:0;min-height:100%;background:var(--ink);color:var(--text);font:14px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,Roboto,Arial,sans-serif}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer;background:none;border:0;padding:0}
-button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-#top{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
-#top h1{font-size:17px;margin:0;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--gold);outline-offset:1px}
+#top{display:flex;align-items:center;gap:18px;padding:10px 20px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--ink);z-index:5}
+#top h1{font:600 19px/1 var(--num);letter-spacing:.02em;margin:0}
 #top .ver{color:var(--dim);font-size:12px;margin-left:auto}
-.tabs{display:flex;gap:4px}
-.tab{padding:7px 14px;border-radius:5px;color:var(--dim)}
-.tab.on{background:var(--panel2);color:var(--text);font-weight:600}
-.screen{display:none;max-width:1180px;margin:0 auto;padding:14px 16px 60px}
+.tabs{display:flex;gap:2px}
+.tab{padding:8px 16px;border-radius:6px;color:var(--dim)}
+.tab.on{background:var(--rise);color:var(--text);font-weight:600}
+.screen{display:none;max-width:1440px;margin:0 auto;padding:16px 20px 60px}
 .screen.on{display:block}
-h2{font-size:12px;font-weight:500;color:var(--dim);margin:0 0 8px;text-transform:uppercase;letter-spacing:.06em}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:12px;margin-bottom:12px}
+h2{font:600 15px/1.2 var(--num);letter-spacing:.02em;margin:0 0 10px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
 .row{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}
-.dim{color:var(--dim)}.small{font-size:12px}
-.btn{background:var(--panel2);border:1px solid var(--line);border-radius:5px;padding:8px 14px;min-height:38px}
-.btn:hover{filter:brightness(1.15)}
-.btn.pri{background:var(--call);border-color:var(--call);color:#0b1a0e;font-weight:700}
-.btn.warn{background:var(--r2);border-color:var(--r2);color:#fff;font-weight:700}
-.btn.big{font-size:16px;min-height:48px;padding:10px 28px}
+.dim{color:var(--dim)}.small{font-size:12.5px}
+.btn{background:var(--rise);border:1px solid var(--line);border-radius:6px;padding:8px 14px;min-height:38px}
+.btn:hover,.chip:hover{filter:brightness(1.18)}
+.btn.pri{background:var(--go);border-color:var(--go);color:#06241a;font-weight:700}
+.btn.warn{background:var(--r3);border-color:var(--r3);color:#fff;font-weight:700}
+.btn.big{font-size:17px;min-height:50px;padding:10px 34px}
 .field{display:flex;flex-direction:column;gap:3px;min-width:92px}
-.field label{font-size:11px;color:var(--dim)}
-input[type=text],input[type=number],select{background:#1a1a1a;border:1px solid var(--line);border-radius:4px;padding:7px 8px;min-height:36px;width:100%}
+.field label{font-size:12px;color:var(--dim)}
+input[type=text],input[type=number],select{background:var(--ink);border:1px solid var(--line);border-radius:5px;padding:7px 8px;min-height:36px;width:100%;font-family:var(--num);font-size:15px}
 input[type=number]{width:92px}
+input:disabled{opacity:.4}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{padding:7px 12px;border-radius:5px;background:var(--panel2);border:1px solid var(--line);min-height:36px}
-.chip.on{background:var(--acc);border-color:var(--acc);color:#1b1b1b;font-weight:600}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media(max-width:860px){.cols{grid-template-columns:1fr}}
+.chip{padding:7px 12px;border-radius:6px;background:var(--rise);border:1px solid var(--line);min-height:36px}
+.chip.on{background:var(--gold);border-color:var(--gold);color:#221a05;font-weight:600}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{padding:10px 22px;font:600 15px var(--num);color:var(--dim)}
+.seg button.on{background:var(--go);color:#06241a}
+.cols{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:14px;align-items:start}
+@media(max-width:980px){.cols{grid-template-columns:1fr}}
 details summary{cursor:pointer;color:var(--dim);margin-bottom:8px}
 label.chk{display:flex;align-items:center;gap:7px;min-height:36px}
+.gap{margin-top:12px}
+/* the table */
+.felt{position:relative;width:100%;aspect-ratio:2/1;margin:26px 0 30px}
+.felt .oval{position:absolute;inset:13% 9%;border-radius:50%;background:radial-gradient(ellipse at 50% 40%,var(--felt),var(--felt2));border:6px solid #0a2a1f;box-shadow:0 0 0 2px #2b3d63}
+.felt .mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:1;text-align:center;font-family:var(--num);color:#cfe9dc}
+.felt .mid b{display:block;font-size:20px;font-weight:600}
+.st{position:absolute;transform:translate(-50%,-50%);width:92px;background:var(--rise);border:1px solid var(--line);border-radius:8px;padding:5px 7px;text-align:center;font-family:var(--num)}
+.st .p{font-weight:600;font-size:14px;display:flex;justify-content:center;gap:5px;align-items:center}
+.st .d{display:inline-block;width:16px;height:16px;border-radius:50%;background:#f4f4f4;color:#111;font-size:10px;line-height:16px;font-weight:700}
+.st input{width:100%;min-height:30px;padding:3px 4px;text-align:center;margin-top:3px}
+.st .sh{font-size:11.5px;color:var(--dim);min-height:15px}
+.st.turn{border-color:var(--gold);box-shadow:0 0 0 2px var(--gold)}
+.st.out{opacity:.4}
+.st .a{font-size:12px;min-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.st .k{font-size:12px;color:var(--dim)}
+.felt.res{aspect-ratio:1.5/1;margin:30px 0 34px}.felt.res .oval{inset:15% 12%}.felt.res .st{width:84px;padding:4px 5px}.felt.res.many .st{width:68px;padding:3px 3px}.felt.res.many .st .p{font-size:12.5px}.felt.res.many .st .a,.felt.res.many .st .k{font-size:11px}
+.felt .bet{position:absolute;transform:translate(-50%,-50%);padding:1px 8px;border-radius:10px;background:#f4d27a;color:#3a2c05;font:600 12px var(--num);box-shadow:0 1px 0 #7a5d12;z-index:2}
+@media(max-width:620px){.felt{aspect-ratio:1/1.12}.felt .oval{inset:12% 14%}.st{width:78px}#top{flex-wrap:wrap;gap:8px}}
 /* solve */
-.bar{height:14px;background:#111;border-radius:7px;overflow:hidden;border:1px solid var(--line)}
-.bar>div{height:100%;background:var(--call);width:0}
+.bar{height:14px;background:var(--ink);border-radius:7px;overflow:hidden;border:1px solid var(--line)}
+.bar>div{height:100%;background:var(--go);width:0}
 .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-top:12px}
-.stat{background:#1f1f1f;border:1px solid var(--line);border-radius:5px;padding:9px 11px}
-.stat b{display:block;font-size:19px;font-weight:600}
+.stat{background:var(--ink);border:1px solid var(--line);border-radius:6px;padding:9px 11px}
+.stat b{display:block;font:600 21px var(--num)}
 /* results */
-#resWrap{display:grid;grid-template-columns:minmax(420px,620px) minmax(300px,1fr);gap:18px;align-items:start}
-@media(max-width:980px){#resWrap{grid-template-columns:1fr}}
-.seats{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
-.seat{flex:1 1 84px;background:#1f1f1f;border:1px solid var(--line);border-radius:5px;padding:6px 8px;min-width:84px}
-.seat.act{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
-.seat.out{opacity:.45}
-.seat .p{font-weight:700}.seat .a{font-size:12px;min-height:17px}
-.crumbs{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
-.crumb{padding:4px 9px;border-radius:4px;background:var(--panel2);border:1px solid var(--line);font-size:12.5px}
-.crumb:hover{border-color:var(--acc)}
+#resWrap{display:grid;grid-template-columns:430px minmax(430px,620px) minmax(320px,1fr);gap:16px;align-items:start}
+@media(max-width:1180px){#resWrap{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)}#resWrap>.c3{grid-column:1/-1}}
+@media(max-width:800px){#resWrap{grid-template-columns:1fr}}
+.crumbs{display:flex;gap:5px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.crumb{padding:4px 9px;border-radius:5px;background:var(--rise);border:1px solid var(--line);font-size:12.5px}
+.crumb:hover{border-color:var(--gold)}
 .acts{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-.act{flex:1 1 110px;border-radius:5px;padding:8px 10px;text-align:left;color:#fff;font-weight:600;min-height:54px}
-.act small{display:block;font-weight:400;opacity:.92}
-.grid{display:grid;grid-template-columns:repeat(13,1fr);gap:1px;background:#111;border:1px solid #111;user-select:none}
-.cell{position:relative;aspect-ratio:1;background:#2e2e2e;overflow:hidden;cursor:default}
+.act{flex:1 1 104px;border-radius:7px;padding:8px 10px;text-align:left;color:#fff;min-height:58px;font-family:var(--num)}
+.act b{display:block;font-size:16px;font-weight:600}
+.act small{display:block;opacity:.95;font-size:12.5px}
+.grid{display:grid;grid-template-columns:repeat(13,1fr);gap:1px;background:#070c16;border:1px solid #070c16;border-radius:4px;overflow:hidden;user-select:none}
+.cell{position:relative;aspect-ratio:1;background:#202c45;overflow:hidden;cursor:default;font-family:var(--num)}
 .cell .fill{position:absolute;left:0;right:0;bottom:0}
-.cell .nm{position:absolute;left:3px;top:1px;font-size:11px;z-index:2;color:#fff;text-shadow:0 0 2px #000,0 1px 1px #000}
-.cell .v{position:absolute;right:3px;bottom:1px;font-size:10px;z-index:2;color:#fff;text-shadow:0 0 2px #000,0 1px 1px #000}
-.cell.sel{outline:2px solid var(--acc);outline-offset:-2px;z-index:3}
+.cell .nm{position:absolute;left:3px;top:1px;font-size:12px;z-index:2;color:#fff;text-shadow:0 0 2px #000,0 1px 1px #000}
+.cell .v{position:absolute;right:3px;bottom:1px;font-size:10.5px;z-index:2;color:#fff;text-shadow:0 0 2px #000,0 1px 1px #000}
+.cell.sel{outline:2px solid var(--gold);outline-offset:-2px;z-index:3}
 .legend{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12.5px}
-.legend i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px}
-table{border-collapse:collapse;width:100%}
+.sw{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+table{border-collapse:collapse;width:100%;font-family:var(--num)}
 td,th{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right}
 td:first-child,th:first-child{text-align:left}
-th{color:var(--dim);font-weight:500;font-size:12px}
-.note{background:#1f1f1f;border-left:3px solid var(--acc);padding:9px 12px;border-radius:0 5px 5px 0;margin-bottom:12px}
-.lib{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line)}
+th{color:var(--dim);font-weight:500;font-size:12.5px}
+.note{background:var(--rise);border-left:3px solid var(--gold);padding:9px 12px;border-radius:0 6px 6px 0;margin-bottom:12px}
+.lib{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--line)}
 .lib:last-child{border-bottom:0}.lib .grow{flex:1}
+#ovList{max-height:430px;overflow:auto;margin:0 -6px}
+.ov{display:block;width:100%;text-align:left;padding:6px;border-radius:6px}
+.ov:hover{background:var(--rise)}
+.ov.on{background:var(--rise);box-shadow:inset 3px 0 0 var(--gold)}
+.ov .l{display:flex;justify-content:space-between;gap:8px;font-size:12.5px}
+.ov .l span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ov .b{display:flex;height:9px;border-radius:3px;overflow:hidden;margin-top:4px;background:var(--ink)}
 </style></head><body>
 <div id="top"><h1>Preflop Solver</h1>
  <div class="tabs"><button class="tab on" data-tab="setup">Setup</button><button class="tab" data-tab="solve">Solve</button><button class="tab" data-tab="res">Results</button><button class="tab" data-tab="charts">Charts</button><button class="tab" data-tab="lib">Saved</button></div>
  <span class="ver" id="ver"></span></div>
 
 <div class="screen on" id="setup">
- <div class="panel"><h2>Game</h2><div class="chips" id="presets"></div></div>
+ <div class="panel"><div class="row" style="align-items:center;gap:18px"><div class="seg" id="mode"><button data-m="cash">Cash game</button><button data-m="mtt">Tournament</button></div><div class="chips" id="presets"></div></div></div>
  <div class="cols">
-  <div class="panel"><h2>Table</h2>
-   <div class="row"><div class="field"><label>Players</label><div class="chips" id="players"></div></div></div>
-   <div class="row" style="margin-top:10px">
-    <div class="field"><label>Stack (bb)</label><input type="number" id="stack" min="1" step="1"></div>
-    <div class="field"><label>Small blind</label><input type="number" id="sb" min="0" step="0.05"></div>
-    <div class="field"><label>Big blind</label><input type="number" id="bb" min="0.1" step="0.1"></div>
-    <label class="chk"><input type="checkbox" id="straddle"> Straddle (first seat posts 2 bb)</label>
+  <div>
+   <div class="panel"><h2>Table</h2>
+    <div class="field"><label>Players</label><div class="chips" id="players"></div></div>
+    <div class="felt" id="setFelt"></div>
+    <div class="row">
+     <div class="field"><label>Set every stack (bb)</label><input type="number" id="stack" min="1" step="1"></div>
+     <div class="field"><label>Small blind</label><input type="number" id="sb" min="0" step="0.05"></div>
+     <div class="field"><label>Big blind</label><input type="number" id="bb" min="0.1" step="0.1"></div>
+     <label class="chk" id="straddleBox"><input type="checkbox" id="straddle"> Straddle (first seat posts 2 bb)</label>
+    </div>
+    <div class="row gap"><div class="field"><label>Ante</label><div class="chips" id="anteType"></div></div><div class="field"><label>Ante size (bb)</label><input type="number" id="ante" min="0" step="0.05"></div></div>
    </div>
-   <details style="margin-top:10px" id="stacksBox"><summary>Different stack for each seat</summary><div class="row" id="stacks"></div></details>
   </div>
-  <div class="panel"><h2>Antes and rake</h2>
-   <div class="field"><label>Ante</label><div class="chips" id="anteType"></div></div>
-   <div class="row" style="margin-top:10px">
-    <div class="field"><label>Ante size (bb)</label><input type="number" id="ante" min="0" step="0.05"></div>
-    <div class="field"><label>Rake %</label><input type="number" id="rakePct" min="0" step="0.5"></div>
-    <div class="field"><label>Rake cap (bb)</label><input type="number" id="rakeCap" min="0" step="0.1"></div>
-    <label class="chk"><input type="checkbox" id="nfnd"> No rake if no flop</label>
+  <div>
+   <div class="panel" id="prizePanel"><h2>Prizes</h2>
+    <div class="field"><label>First place first. Money or percentages.</label><input type="text" id="prizes" placeholder="50, 30, 20" autocomplete="off"></div>
+    <div class="chips gap" id="prizeQuick"></div>
+    <div class="small gap" id="icmNote"></div>
+    <div class="small dim gap">Every hand is valued by prize money instead of chips. The seats at this table count as every player left, so use it for a final table, a sit and go, or the last table of a satellite. Leave prizes empty to solve for chips.</div>
    </div>
+   <div class="panel" id="rakePanel"><h2>Rake</h2>
+    <div class="row"><div class="field"><label>Rake %</label><input type="number" id="rakePct" min="0" step="0.5"></div><div class="field"><label>Rake cap (bb)</label><input type="number" id="rakeCap" min="0" step="0.1"></div><label class="chk"><input type="checkbox" id="nfnd"> No rake if no flop</label></div>
    <details style="margin-top:10px" id="squidBox"><summary>Squid or stand-up game</summary>
     <div class="row"><div class="field"><label>Penalty (bb per squid)</label><input type="number" id="squid" min="0" step="0.5"></div>
     <div class="field"><label>or $ per squid</label><input type="number" id="squidUsd" min="0" step="1"></div>
@@ -114,36 +145,47 @@ th{color:var(--dim);font-weight:500;font-size:12px}
     <div id="squidSetBox" style="margin-top:10px;border-top:1px solid var(--line);padding-top:10px"><div class="field"><label>Solve a whole set: every way the squids can sit with this many players still without one</label><div class="chips" id="squidSet"></div></div>
      <div class="row" style="align-items:center;margin-top:8px"><button class="btn" id="setGo">Solve the set</button><div id="setEst" class="small dim"></div></div></div>
    </details>
+   </div>
+   <div class="panel"><h2>Raises</h2>
+    <label class="chk"><input type="checkbox" id="pushFold"> Push or fold only</label>
+    <div id="sizeBox">
+     <div class="row gap">
+      <div class="field" style="flex:1"><label>Open sizes (x big blind), up to 3</label><input type="text" id="opens" placeholder="2, 2.5" autocomplete="off"></div>
+      <div class="field" style="flex:1"><label>3-bet in position (x the raise)</label><input type="text" id="tbIP" placeholder="2.5, 3.5" autocomplete="off"></div>
+      <div class="field" style="flex:1"><label>3-bet out of position</label><input type="text" id="tbOOP" placeholder="3, 4" autocomplete="off"></div>
+     </div>
+     <div class="row gap">
+      <div class="field"><label>Open all-in up to (bb)</label><input type="number" id="jamOpen" min="0" step="1"></div>
+      <div class="field"><label>Re-raise all-in up to (bb)</label><input type="number" id="jamRe" min="0" step="1"></div>
+      <div class="field"><label>Limps</label><div class="chips" id="limp"></div></div>
+     </div>
+     <div class="small gap" id="sizeNote"></div>
+     <details class="gap"><summary>More</summary>
+      <div class="field"><label>Who can call a raise</label><div class="chips" id="callers"></div></div>
+      <div class="row gap"><div class="field"><label>Most callers of one raise</label><input type="number" id="maxCallers" min="0" max="9" step="1"></div><div class="field" id="sbOpenF"><label>SB open (x)</label><input type="number" id="sbOpen" step="0.1"></div><div class="field"><label>BB raise over a limp (x)</label><input type="number" id="bbIso" step="0.1"></div><div class="field" id="bvbF"><label>3-bet BB vs SB (x)</label><input type="number" id="threeBetBvB" step="0.1"></div></div>
+      <div class="row gap"><div class="field"><label>4-bet in position (x)</label><input type="number" id="fourBetIP" step="0.05"></div><div class="field"><label>4-bet out of position</label><input type="number" id="fourBetOOP" step="0.05"></div><div class="field"><label>Cold 4-bet</label><input type="number" id="fourBetCold" step="0.05"></div></div>
+      <div class="small dim" style="margin-top:6px">A 5-bet is all-in. Any raise to 45% of the stack or more becomes all-in. An all-in limit of 0 means all-in is only offered that way.</div>
+     </details>
+    </div>
+   </div>
   </div>
  </div>
- <div class="cols">
-  <div class="panel"><h2>Preflop options</h2>
-   <div class="field"><label>Limps</label><div class="chips" id="limp"></div></div>
-   <div class="field" style="margin-top:10px"><label>Who can call a raise</label><div class="chips" id="callers"></div></div>
-   <div class="row" style="margin-top:10px"><div class="field"><label>Most callers of one raise</label><input type="number" id="maxCallers" min="0" max="9" step="1"></div>
-   <label class="chk"><input type="checkbox" id="pushFold"> Push or fold only</label></div>
-   <details style="margin-top:10px"><summary>Raise sizes</summary>
-    <div class="row"><div class="field"><label>Open (x bb)</label><input type="number" id="openSize" step="0.1"></div><div class="field"><label>SB open</label><input type="number" id="sbOpen" step="0.1"></div><div class="field"><label>BB raise over a limp</label><input type="number" id="bbIso" step="0.1"></div></div>
-    <div class="row" style="margin-top:8px"><div class="field"><label>3-bet in position (x)</label><input type="number" id="threeBetIP" step="0.1"></div><div class="field"><label>3-bet out of position</label><input type="number" id="threeBetOOP" step="0.1"></div><div class="field"><label>3-bet BB vs SB</label><input type="number" id="threeBetBvB" step="0.1"></div></div>
-    <div class="row" style="margin-top:8px"><div class="field"><label>4-bet in position (x)</label><input type="number" id="fourBetIP" step="0.05"></div><div class="field"><label>4-bet out of position</label><input type="number" id="fourBetOOP" step="0.05"></div><div class="field"><label>Cold 4-bet</label><input type="number" id="fourBetCold" step="0.05"></div></div>
-    <div class="small dim" style="margin-top:6px">A 5-bet is all-in. Any raise to 45% of the stack or more becomes all-in.</div>
-   </details>
+ <div class="panel"><h2>Solve</h2>
+  <div class="row" style="gap:22px">
+   <div class="field"><label>After the flop</label><div class="chips" id="post"></div></div>
+   <div class="field"><label>Run for</label><div class="chips" id="runFor"></div></div>
   </div>
-  <div class="panel"><h2>Solve</h2>
-   <div class="field"><label>Detail after the flop</label><div class="chips" id="detail"></div></div>
-   <div class="field" style="margin-top:10px"><label>Run for</label><div class="chips" id="runFor"></div></div>
-   <div class="row" style="margin-top:10px"><div class="field"><label>Cores to use</label><input type="number" id="threads" min="1" step="1"></div><div class="field"><label>Memory limit (MB)</label><input type="number" id="memLimit" min="200" step="100"></div>
-   <div class="field" style="flex:1"><label>Name</label><input type="text" id="name"></div></div>
-  </div>
+  <div class="row gap"><div class="field"><label>Cores to use</label><input type="number" id="threads" min="1" step="1"></div><div class="field"><label>Memory limit (MB)</label><input type="number" id="memLimit" min="200" step="100"></div>
+   <div class="field" style="flex:1;min-width:220px"><label>Name</label><input type="text" id="name"></div></div>
+  <div class="row gap" style="align-items:center"><button class="btn pri big" id="go">Solve</button><div id="est" class="dim"></div></div>
  </div>
- <div class="panel"><div class="row" style="align-items:center"><button class="btn pri big" id="go">Solve</button><div id="est" class="dim"></div></div></div>
 </div>
 
 <div class="screen" id="solve">
  <div class="panel"><h2 id="solveTitle">Solve</h2><div id="solveMsg" style="margin-bottom:10px"></div><div class="bar"><div id="prog"></div></div>
   <div class="stats" id="stats"></div>
-  <div class="note small" id="queueBox" style="display:none;margin-top:12px"></div>
   <div class="row" style="margin-top:14px"><button class="btn warn" id="stopBtn">Stop and save</button><button class="btn" id="viewBtn">View results so far</button><button class="btn" id="moreBtn" style="display:none">Keep solving</button></div>
+  <div class="note small" id="queueBox" style="display:none;margin-top:12px"></div>
  </div>
  <div class="note small" id="solveNote">You can look at the results while it runs. The solve saves itself every 10 minutes and when it stops, so you can close this page; keep the black window open.</div>
 </div>
@@ -151,12 +193,15 @@ th{color:var(--dim);font-weight:500;font-size:12px}
 <div class="screen" id="res">
  <div id="resEmpty" class="panel">Nothing is loaded. Start a solve on the Setup tab or open one from Saved.</div>
  <div id="resBody" style="display:none">
-  <div class="seats" id="seats"></div>
-  <div class="crumbs" id="crumbs"></div>
   <div id="resWrap">
-   <div><div class="acts" id="acts"></div><div id="term" class="note" style="display:none"></div>
+   <div class="c1">
+    <div class="panel"><div class="felt res" id="resFelt"></div><div class="crumbs" id="crumbs" style="margin-bottom:0"></div></div>
+    <div class="panel"><div class="row" style="justify-content:space-between;align-items:center;margin-bottom:8px"><h2 style="margin:0">Every spot</h2><select id="ovSeat" style="width:auto;min-height:32px;padding:4px 8px"></select></div>
+     <div id="ovList" class="dim small">Loading.</div></div>
+   </div>
+   <div class="c2"><div class="acts" id="acts"></div><div id="term" class="note" style="display:none"></div>
     <div id="gridBox"><div class="chips" style="margin-bottom:8px" id="modes"></div><div class="grid" id="grid"></div><div class="legend" id="legend"></div></div></div>
-   <div><div class="panel"><h2 id="sumTitle">Range</h2><table id="sum"></table></div>
+   <div class="c3"><div class="panel"><h2 id="sumTitle">Range</h2><table id="sum"></table></div>
     <div class="panel"><h2 id="handTitle">Hand</h2><div id="hand" class="dim">Point at a hand to see its numbers.</div></div>
     <div class="small dim" id="resFoot"></div></div>
   </div>
@@ -173,32 +218,53 @@ const NATIVE=/*NATIVE_INFO*/null;
 const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const CORES=NATIVE?NATIVE.cores:4, MEM=NATIVE?NATIVE.memMB:8000;
 const RANKS="23456789TJQKA";
-const DEF={preset:"cash6",players:6,stack:100,stacks:[],sb:0.5,bb:1,straddle:false,anteType:0,ante:1,rakePct:5,rakeCap:0.6,nfnd:true,limp:1,callers:0,maxCallers:9,pushFold:false,
- openSize:2.5,sbOpen:3,bbIso:3.5,threeBetIP:3.4,threeBetOOP:4.4,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],detail:1,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
-const PRESETS=[["cash6","6-max cash",{players:6,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
+const DEF={mode:"cash",preset:"cash6",players:6,stack:100,stacks:[],sb:0.5,bb:1,straddle:false,anteType:0,ante:1,rakePct:5,rakeCap:0.6,nfnd:true,limp:1,callers:0,maxCallers:9,pushFold:false,
+ opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,sbOpen:3,bbIso:3.5,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],prizes:"",post:2,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
+const CASH={opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,prizes:"",callers:0,squid:0,squidUsd:0};
+const TOUR={opens:"2, 2.5",tbIP:"2.5",tbOOP:"3",jamOpen:20,jamRe:40,anteType:2,ante:1,straddle:false,limp:1,pushFold:false,squid:0,callers:0,maxCallers:2};
+const PRESETS={cash:[["cash6","6-max",{players:6,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
  ["ante6","6-max with ante",{players:6,stack:100,anteType:2,ante:1,straddle:false,limp:2,pushFold:false,maxCallers:3}],
  ["str6","6-max straddle",{players:6,stack:100,anteType:0,straddle:true,limp:1,pushFold:false,maxCallers:3}],
  ["hu","Heads-up",{players:2,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
  ["live9","9-max",{players:9,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:2,callers:1}],
- ["pf","Push or fold",{players:6,stack:15,anteType:0,straddle:false,limp:0,pushFold:true,maxCallers:9}]];
+ ["pf","Push or fold",{players:6,stack:15,anteType:0,straddle:false,limp:0,pushFold:true,maxCallers:9}]],
+ mtt:[["ft9","Final table, 9 left",{players:9,stack:25,stacks:[32,18,25,12,41,22,9,28,15],prizes:"30, 20, 14, 10, 8, 6, 5, 4, 3",callers:1,maxCallers:1,opens:"2.2"}],
+ ["sng6","Sit and go, 6 left",{players:6,stack:25,stacks:[],prizes:"65, 35"}],
+ ["bub4","Bubble, 4 left",{players:4,stack:20,stacks:[24,9,38,15],prizes:"50, 30, 20"}],
+ ["three","In the money, 3 left",{players:3,stack:20,stacks:[30,16,22],prizes:"50, 30, 20",maxCallers:9}],
+ ["mttpf","Push or fold",{players:6,stack:12,stacks:[14,8,21,6,17,11],prizes:"50, 30, 20",pushFold:true,limp:0}]]};
 const ANTES=["None","Everyone pays","Big blind pays","Button pays"], LIMPS=["Off","Small blind only","Everyone"], CALLERS=["Everyone","Button and blinds"],
- DETAILS=[["Quick",8,12,2],["Standard",12,20,3],["Detailed",16,30,3]], RUNS=[[600,"10 minutes"],[1800,"30 minutes"],[3600,"1 hour"],[14400,"4 hours"],[28800,"8 hours"],[0,"Until I stop it"]];
-let ST=Object.assign({},DEF); try{const s=JSON.parse(localStorage.getItem("pre_setup1")||"null");if(s)ST=Object.assign(ST,s)}catch(e){}
-const save=()=>{try{localStorage.setItem("pre_setup1",JSON.stringify(ST))}catch(e){}};
+ POSTS=[["No betting, check it down",0,0,0],["Quick",8,12,2],["Standard",12,20,3],["Detailed",16,30,3]], RUNS=[[600,"10 minutes"],[1800,"30 minutes"],[3600,"1 hour"],[14400,"4 hours"],[28800,"8 hours"],[0,"Until I stop it"]],
+ PRIZEQ=[["50 / 30 / 20","50, 30, 20"],["65 / 35","65, 35"],["40 / 30 / 20 / 10","40, 30, 20, 10"],["Winner takes all","100"],["9-handed final table","30, 20, 14, 10, 8, 6, 5, 4, 3"]];
+let ST=Object.assign({},DEF); try{const s=JSON.parse(localStorage.getItem("pre_setup2")||"null");if(s)ST=Object.assign(ST,s)}catch(e){}
+const save=()=>{try{localStorage.setItem("pre_setup2",JSON.stringify(ST))}catch(e){}};
 function seatNames(n){if(n==2)return["BTN","BB"];if(n<=6)return["UTG","HJ","CO","BTN","SB","BB"].slice(6-n);const a=["UTG","UTG1","UTG2","LJ","HJ","CO","BTN","SB","BB"].slice(9-n);a[0]="UTG";if(n>=8)a[1]="UTG1";if(n==9)a[2]="UTG2";return a}
+// a list of numbers typed with commas or spaces; null if something in it is not a number
+function nums(t,max){const out=[];for(const x of String(t||"").split(/[\s,;\/]+/)){if(!x)continue;const v=parseFloat(x.replace(/[$%x]/gi,""));if(!isFinite(v)||v<0)return null;out.push(v)}return max?out.slice(0,max):out}
+const tour=()=>ST.mode=="mtt";
+function prizeList(){const p=nums(ST.prizes);if(!p)return null;while(p.length&&p[p.length-1]==0)p.pop();return p}
+const icmOn=()=>{if(!tour())return false;const p=prizeList();return!!(p&&p.length)};
+function stackOf(i){const v=+ST.stacks[i];return v>0?v:ST.stack}
+function stackList(){const a=[];for(let i=0;i<ST.players;i++)a.push(stackOf(i));return a}
 // ---- squid / stand-up game
 function squidHave(){const n=ST.players,hv=[];for(let i=0;i<n;i++){const v=ST.squidHave[i];hv.push(ST.squidType==1?Math.max(0,Math.round(+v||0)):v?1:0)}return hv}
 function squidGame(hv){const g={value:ST.squid,have:hv||squidHave()};if(ST.squidChop)g.chop=1;if(ST.squidType==1){g.total=ST.squidTotal;g.cap=ST.squidCap;g.first=ST.squidFirst;g.rising=ST.squidRising?1:0}return g}
 // is the round still going in this state?
 function squidLive(g,n){if(!(g.value>0))return false;const sum=g.have.reduce((a,b)=>a+b,0);if(g.total===undefined)return g.have.filter(x=>!x).length>=2;const cap=g.cap>0?g.cap:g.total;return sum<Math.min(g.total,n*cap)&&g.have.some(x=>x<cap)}
 function squidLabel(hv){const nm=seatNames(ST.players),who=nm.map((p,i)=>hv[i]>0?p+(hv[i]>1?" x"+hv[i]:""):"").filter(x=>x);return(ST.squidType==1?" progressive squid ":" squid ")+ST.squid+(who.length?", "+who.join(" ")+" have":", start")}
-function autoName(hv){const p=PRESETS.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+ST.stack+"bb";if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=squidLabel(hv||squidHave());if(ST.straddle)s+=" straddle";return s}
-function config(hv){const n=ST.players,nm=seatNames(n);let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=DETAILS[ST.detail];
- const c={name:hv?(ST.name?ST.name+" · ":"")+autoName(hv):ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
- limpMode:ST.limp,coldCallMask:mask,maxCallers:ST.maxCallers,pushFold:ST.pushFold?1:0,openSize:ST.openSize,sbOpen:ST.sbOpen,bbIso:ST.bbIso,threeBetIP:ST.threeBetIP,threeBetOOP:ST.threeBetOOP,threeBetBvB:ST.threeBetBvB,
- fourBetIP:ST.fourBetIP,fourBetOOP:ST.fourBetOOP,fourBetCold:ST.fourBetCold,flopTurnGroups:d[1],riverGroups:d[2],strongSplit:d[3],threads:ST.threads,maxSeconds:ST.runFor,memLimitMB:ST.memLimit,seed:Math.floor(Math.random()*1e9)+1};
- if(ST.squid>0){const g=squidGame(hv);if(squidLive(g,n)){c.squidGame=g;if(ST.squidJam)c.jamBelow=100000}}
- const st=[];let any=false;for(let i=0;i<n;i++){const v=+ST.stacks[i];st.push(v>0?v:ST.stack);if(v>0&&v!=ST.stack)any=true}if(any)c.stacks=st;return c}
+function autoName(hv){const st=stackList(),same=st.every(x=>x==st[0]),stx=same?st[0]+"bb":st.join("-");
+ if(tour()){const pl=prizeList();return(ST.pushFold?"Push-fold ":"")+ST.players+" left "+stx+(pl&&pl.length?" pays "+pl.join("-"):" chips")}
+ const p=PRESETS.cash.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+stx;if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=squidLabel(hv||squidHave());if(ST.straddle)s+=" straddle";return s}
+function config(hv){const n=ST.players;let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=POSTS[ST.post]||POSTS[2],dd=ST.post==0?POSTS[1]:d,T=tour();
+ const c={name:hv?(ST.name?ST.name+" · ":"")+autoName(hv):ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:!T&&ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:T?0:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
+ limpMode:ST.limp,coldCallMask:mask,maxCallers:ST.maxCallers,pushFold:ST.pushFold?1:0,sbOpen:ST.sbOpen,bbIso:ST.bbIso,threeBetBvB:ST.threeBetBvB,
+ fourBetIP:ST.fourBetIP,fourBetOOP:ST.fourBetOOP,fourBetCold:ST.fourBetCold,jamBelow:ST.jamOpen,rejamBelow:ST.jamRe,checkDown:ST.post==0?1:0,flopTurnGroups:dd[1],riverGroups:dd[2],strongSplit:dd[3],threads:ST.threads,maxSeconds:ST.runFor,memLimitMB:ST.memLimit,seed:Math.floor(Math.random()*1e9)+1};
+ const op=(nums(ST.opens,3)||[]).filter(x=>x>1),ti=(nums(ST.tbIP,3)||[]).filter(x=>x>1),to=(nums(ST.tbOOP,3)||[]).filter(x=>x>1);
+ if(op.length){c.openSize=op[0];if(T||op.length>1)c.openSizes=op}
+ if(ti.length)c.threeBetIP=ti[0];if(to.length)c.threeBetOOP=to[0];if(T||ti.length>1||to.length>1){if(ti.length)c.threeBetIPs=ti;if(to.length)c.threeBetOOPs=to}
+ if(!T&&ST.squid>0){const g=squidGame(hv);if(squidLive(g,n)){c.squidGame=g;if(ST.squidJam)c.jamBelow=100000}}
+ if(icmOn())c.icm={payouts:prizeList().slice(0,n)};
+ const st=stackList();if(st.some(x=>x!=ST.stack))c.stacks=st;return c}
 // every pattern of holders with the chosen numbers of players still without a squid (plain game only), start of the round first
 function squidSetList(){const n=ST.players,out=[];for(let m=n;m>=2;m--){if(!ST.squidSet.includes(m))continue;for(let mask=0;mask<(1<<n);mask++){let h=0;const hv=[];for(let i=0;i<n;i++){hv.push(mask>>i&1);h+=mask>>i&1}if(n-h==m)out.push(hv)}}return out}
 function binom(n,k){let r=1;for(let i=1;i<=k;i++)r=r*(n-k+i)/i;return Math.round(r)}
@@ -209,11 +275,16 @@ function squidNotes(){const n=ST.players,X=ST.squid,hv=squidHave();let t="";
  if(X>0)t+=" Later pots are valued as equally likely to go to any player who can still take a squid.";$("squidInfo").textContent=t;
  const cnt=squidSetList().length;$("setEst").textContent=ST.squidType==1?"":cnt?cnt+" solve"+(cnt==1?"":"s")+(ST.runFor>0?", "+dur(cnt*ST.runFor)+" in all, each saved under its own name.":". Choose a time under Run for first."):"Choose how many players are still without a squid."}
 function chips(id,items,cur,on){$(id).innerHTML=items.map((t,i)=>'<button class="chip'+(i==cur?" on":"")+'" data-i="'+i+'">'+esc(t)+"</button>").join("");$(id).onclick=e=>{const b=e.target.closest(".chip");if(b){on(+b.dataset.i);drawSetup()}}}
-const NUMS=["squid","squidTotal","squidCap","squidFirst","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","openSize","sbOpen","bbIso","threeBetIP","threeBetOOP","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads"];
-function drawSetup(){
- chips("presets",PRESETS.map(p=>p[1]),PRESETS.findIndex(p=>p[0]==ST.preset),i=>{ST.preset=PRESETS[i][0];Object.assign(ST,{callers:0,squid:0,squidUsd:0},PRESETS[i][2]);ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.name=""});
- chips("players",[2,3,4,5,6,7,8,9],ST.players-2,i=>{ST.players=i+2;ST.preset="";ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.squidTotal=ST.players-1});
- chips("anteType",ANTES,ST.anteType,i=>{ST.anteType=i;ST.preset=""});
+// seats around the table, first to act at the left, clockwise
+function seatXY(i,n,rx,ry){const a=Math.PI*(1.0+2*(i+0.5)/n);return[50+(rx||42)*Math.cos(a),50+(ry||46)*Math.sin(a)]}
+const NUMS=["squid","squidTotal","squidCap","squidFirst","stack","sb","bb","ante","rakePct","rakeCap","maxCallers","sbOpen","bbIso","threeBetBvB","fourBetIP","fourBetOOP","fourBetCold","threads","jamOpen","jamRe"], TEXTS=["opens","tbIP","tbOOP","prizes"];
+let SHARE=null;
+function drawSetup(){const T=tour(),n=ST.players,nm=seatNames(n);
+ document.querySelectorAll("#mode button").forEach(b=>b.classList.toggle("on",b.dataset.m==ST.mode));
+ const P=PRESETS[ST.mode];chips("presets",P.map(p=>p[1]),P.findIndex(p=>p[0]==ST.preset),i=>{ST.preset=P[i][0];ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.name="";Object.assign(ST,T?TOUR:CASH,P[i][2]);ST.stacks=(P[i][2].stacks||[]).slice()});
+ chips("players",[2,3,4,5,6,7,8,9],n-2,i=>{ST.players=i+2;ST.preset="";ST.stacks=[];ST.squidHave=[];ST.squidSet=[];ST.squidTotal=ST.players-1});
+ chips("anteType",ANTES,ST.anteType,i=>{ST.anteType=i});
+ chips("prizeQuick",PRIZEQ.map(p=>p[0]),PRIZEQ.findIndex(p=>p[1]==ST.prizes),i=>{ST.prizes=PRIZEQ[i][1]});
  {const nm=seatNames(ST.players),prog=ST.squidType==1,hv=squidHave();
   chips("squidType",["Vanilla","Progressive"],ST.squidType,i=>{if(ST.squidType!=i){ST.squidType=i;ST.squidHave=[];ST.squidSet=[]}});chips("squidRising",["The same for every squid","More for each extra squid"],ST.squidRising?1:0,i=>{ST.squidRising=i==1});
   $("squidProg").style.display=prog?"":"none";$("squidHave").style.display=prog?"none":"";$("squidCounts").style.display=prog?"":"none";$("squidSetBox").style.display=prog?"none":"";
@@ -224,27 +295,44 @@ function drawSetup(){
   $("squidSet").onclick=e=>{const b=e.target.closest(".chip");if(b){const m=+b.dataset.m,k=ST.squidSet.indexOf(m);if(k>=0)ST.squidSet.splice(k,1);else ST.squidSet.push(m);drawSetup()}};
   $("squidJam").checked=ST.squidJam;$("squidChop").checked=ST.squidChop;$("squidUsd").value=ST.squidUsd||"";$("bbUsd").value=ST.bbUsd||"";if(ST.squid>0)$("squidBox").open=true}
  chips("limp",LIMPS,ST.limp,i=>{ST.limp=i});chips("callers",CALLERS,ST.callers,i=>{ST.callers=i});
- chips("detail",DETAILS.map(d=>d[0]),ST.detail,i=>{ST.detail=i});chips("runFor",RUNS.map(r=>r[1]),RUNS.findIndex(r=>r[0]==ST.runFor),i=>{ST.runFor=RUNS[i][0]});
- for(const k of NUMS)$(k).value=ST[k];$("memLimit").value=ST.memLimit;$("straddle").checked=ST.straddle;$("nfnd").checked=ST.nfnd;$("pushFold").checked=ST.pushFold;$("name").value=ST.name;$("name").placeholder=autoName();
- $("ante").disabled=!ST.anteType;$("straddle").disabled=ST.players<3;
- const nm=seatNames(ST.players);$("stacks").innerHTML=nm.map((p,i)=>'<div class="field"><label>'+p+'</label><input type="number" data-seat="'+i+'" min="1" step="1" value="'+(ST.stacks[i]>0?ST.stacks[i]:ST.stack)+'"></div>').join("");
- squidNotes();save();estimate()}
-function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
+ chips("post",POSTS.map(d=>d[0]),ST.post,i=>{ST.post=i});chips("runFor",RUNS.map(r=>r[1]),RUNS.findIndex(r=>r[0]==ST.runFor),i=>{ST.runFor=RUNS[i][0]});
+ for(const k of NUMS)$(k).value=ST[k];for(const k of TEXTS)$(k).value=ST[k]||"";$("memLimit").value=ST.memLimit;$("straddle").checked=ST.straddle;$("nfnd").checked=ST.nfnd;$("pushFold").checked=ST.pushFold;$("name").value=ST.name;
+ $("ante").disabled=!ST.anteType;$("straddle").disabled=n<3;
+ $("prizePanel").style.display=T?"":"none";$("rakePanel").style.display=T?"none":"";$("straddleBox").style.display=T?"none":"";
+ // the table with a stack box on every seat
+ $("setFelt").innerHTML='<div class="oval"></div><div class="mid"><b>'+n+(T?" left":" players")+'</b><span class="small">stacks in big blinds</span></div>'+nm.map((p,i)=>{const[x,y]=seatXY(i,n);return'<div class="st" style="left:'+x.toFixed(1)+"%;top:"+y.toFixed(1)+'%"><div class="p">'+p+(p=="BTN"?'<span class="d">D</span>':"")+'</div><input type="number" data-seat="'+i+'" min="1" step="1" value="'+stackOf(i)+'" aria-label="'+p+' stack"><div class="sh" data-sh="'+i+'"></div></div>'}).join("");
+ notes();squidNotes();save();estimate()}
+function notes(){const T=tour(),pl=prizeList();$("name").placeholder=autoName();$("sizeBox").style.display=ST.pushFold?"none":"";
+ $("sbOpenF").style.display=T||(nums(ST.opens)||[]).length>1?"none":"";$("bvbF").style.display=T||(nums(ST.tbIP)||[]).length>1||(nums(ST.tbOOP)||[]).length>1?"none":"";
+ if(T&&pl===null)$("icmNote").innerHTML='<span style="color:var(--bad)">Type the prizes as numbers with commas between them, for example 50, 30, 20.</span>';else if(!icmOn())$("icmNote").textContent=T?"No prizes: this solves for chips.":"";
+ const bad=["opens","tbIP","tbOOP"].filter(k=>nums(ST[k])===null||!(nums(ST[k])||[]).some(x=>x>1));
+ $("sizeNote").innerHTML=bad.length&&!ST.pushFold?'<span style="color:var(--bad)">Type raise sizes as numbers above 1 with commas between them, for example 2, 2.5.</span>':""}
+function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}for(const k of TEXTS)ST[k]=$(k).value.trim();const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;
+ ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
  if(ST.squidType==1)document.querySelectorAll("#squidCounts input").forEach(i=>{const v=parseFloat(i.value);ST.squidHave[+i.dataset.sq]=isFinite(v)&&v>0?Math.round(v):0});
- ST.threads=Math.max(1,Math.round(ST.threads));ST.maxCallers=Math.max(0,Math.round(ST.maxCallers));if($("stacksBox").open)document.querySelectorAll("#stacks input").forEach(i=>{const v=parseFloat(i.value);ST.stacks[+i.dataset.seat]=isFinite(v)&&v>0?v:0});else ST.stacks=[]}
+ ST.threads=Math.max(1,Math.round(ST.threads));ST.maxCallers=Math.max(0,Math.round(ST.maxCallers));
+ document.querySelectorAll("#setFelt input").forEach(i=>{const v=parseFloat(i.value);ST.stacks[+i.dataset.seat]=isFinite(v)&&v>0?v:0})}
 // typing in a box must not redraw the buttons: a redraw in the middle of a click would lose the click
 function markChips(id,cur){[...$(id).children].forEach((b,i)=>b.classList.toggle("on",i==cur))}
-$("setup").addEventListener("change",e=>{if(e.target.matches("input")){const was=ST.squid;
+$("setup").addEventListener("change",e=>{if(!e.target.matches("input"))return;const was=ST.squid;
  if(e.target.id=="squidUsd"||e.target.id=="bbUsd"){const u=parseFloat($("squidUsd").value),b=parseFloat($("bbUsd").value);ST.squidUsd=isFinite(u)&&u>0?u:0;ST.bbUsd=isFinite(b)&&b>0?b:0;if(ST.squidUsd&&ST.bbUsd)$("squid").value=+(ST.squidUsd/ST.bbUsd).toFixed(2)}
  if(e.target.id=="squid"){ST.squidUsd=0;$("squidUsd").value=""}
- if(e.target.id=="stack"){const v=parseFloat(e.target.value);if(isFinite(v)&&v>0){ST.stacks=[];document.querySelectorAll("#stacks input").forEach(i=>i.value=v)}}readSetup();if(!(was>0)&&ST.squid>0){if(ST.limp!=2){ST.limp=2;markChips("limp",2)}if(ST.openSize==2.5){ST.openSize=2;$("openSize").value=2}}$("name").placeholder=autoName();squidNotes();save();estimate()}});
+ if(e.target.id=="stack"){const v=parseFloat(e.target.value);if(isFinite(v)&&v>0)document.querySelectorAll("#setFelt input").forEach(i=>i.value=v)}
+ readSetup();
+ // a squid game just turned on: everyone may limp and the open is 2x, as in his game
+ if(!(was>0)&&ST.squid>0){if(ST.limp!=2){ST.limp=2;markChips("limp",2)}if(ST.opens=="2.5"){ST.opens="2";$("opens").value="2"}}
+ notes();squidNotes();save();estimate()});
+$("mode").onclick=e=>{const b=e.target.closest("button");if(!b||b.dataset.m==ST.mode)return;ST.mode=b.dataset.m;const P=PRESETS[ST.mode][0];ST.preset=P[0];ST.squidHave=[];ST.name="";Object.assign(ST,tour()?TOUR:CASH,P[2]);ST.stacks=(P[2].stacks||[]).slice();drawSetup()};
 let estTimer=0,estOK=true;
 function estimate(){clearTimeout(estTimer);estTimer=setTimeout(async()=>{try{const r=await(await fetch("/estimate",{method:"POST",body:JSON.stringify(config())})).json();estOK=!r.tooBig&&r.preMB<ST.memLimit*0.8;
- if(r.tooBig)$("est").innerHTML='<span style="color:#ff8278">This tree is too big to solve. Lower "Most callers of one raise", choose "Button and blinds", or turn limps off.</span>';
- else if(!estOK)$("est").innerHTML='<span style="color:#ff8278">This tree needs about '+Math.round(r.preMB).toLocaleString()+' MB before it starts, more than the memory limit allows. Lower "Most callers of one raise", choose "Button and blinds", or turn limps off.</span>';
- else{const big=r.decisions>150000;$("est").innerHTML="Tree: "+r.decisions.toLocaleString()+" preflop decisions, "+r.flops.toLocaleString()+" ways to reach a flop."+(big?' <span style="color:var(--acc)">A tree this big needs a long run. Fewer callers makes it much smaller.</span>':"")}}catch(e){$("est").textContent=""}},250)}
+ const fix='Fewer raise sizes, a lower "Most callers of one raise" (under More), or "Button and blinds" makes it smaller.';
+ document.querySelectorAll("[data-sh]").forEach(el=>{el.textContent=r.icm&&icmOn()?r.icm[+el.dataset.sh].toFixed(1)+"%":""});
+ if(r.icm&&icmOn()){const pl=prizeList().slice(0,ST.players);$("icmNote").innerHTML="<b>"+pl.length+(pl.length==1?" place":" places")+" paid, "+ST.players+" players left.</b> The percentage on each seat is the share of the prize pool its stack is worth now."}
+ if(r.tooBig)$("est").innerHTML='<span style="color:var(--bad)">This tree is too big to solve. '+fix+"</span>";
+ else if(!estOK)$("est").innerHTML='<span style="color:var(--bad)">This tree needs about '+Math.round(r.preMB).toLocaleString()+" MB before it starts, more than the memory limit allows. "+fix+"</span>";
+ else{const big=r.decisions>150000;$("est").innerHTML=r.decisions.toLocaleString()+" preflop decisions"+(r.flops?", "+r.flops.toLocaleString()+" ways to reach a flop.":".")+(big?' <span style="color:var(--gold)">A tree this big needs a long run. '+fix+"</span>":"")}}catch(e){$("est").textContent=""}},250)}
 $("go").onclick=async()=>{readSetup();save();if(!estOK)return;if(S&&S.state==2&&!confirm("A solve is running. Stop it and start this one?"))return;
- const r=await fetch("/start",{method:"POST",body:JSON.stringify(config())});if(!r.ok){alert(await r.text());return}node=null;show("solve");poll()};
+ const r=await fetch("/start",{method:"POST",body:JSON.stringify(config())});if(!r.ok){alert(await r.text());return}node=null;OV=null;show("solve");poll()};
 
 // ---------------------------------------------------------------- a set of solves, one after another
 let Q=null;try{Q=JSON.parse(localStorage.getItem("pre_queue1")||"null")}catch(e){}if(Q)Q.busy=false;
@@ -261,66 +349,84 @@ $("setGo").onclick=async()=>{readSetup();save();const list=squidSetList();if(!(S
  if(S&&S.state==2&&!confirm("A solve is running. Stop it and start this set?"))return;Q={items:list.map(hv=>config(hv)),i:0,cur:null,paused:false,err:""};saveQ();await startNext();show("solve");poll()};
 
 // ---------------------------------------------------------------- tabs and status
-function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="charts")showCharts();if(t=="res")openNode(node?node.id:0)}
+function show(t){document.querySelectorAll(".screen").forEach(s=>s.classList.toggle("on",s.id==t));document.querySelectorAll(".tab").forEach(b=>b.classList.toggle("on",b.dataset.tab==t));if(t=="lib")drawLib();if(t=="charts")showCharts();if(t=="res"){openNode(node?node.id:0);loadOv()}}
 document.querySelector(".tabs").onclick=e=>{const b=e.target.closest(".tab");if(b)show(b.dataset.tab)};
 let S=null,pollT=0;
+const isIcm=()=>!!(S&&S.config&&S.config.icm);
 const dur=s=>{s=Math.max(0,Math.round(s));const h=Math.floor(s/3600),m=Math.floor(s%3600/60);return h?h+" h "+m+" min":m?m+" min "+(s%60)+" s":s+" s"};
 async function poll(){clearTimeout(pollT);try{S=await(await fetch("/status")).json()}catch(e){S=null}const next=await queueStep();drawSolve();drawQueue();if(next||S&&(S.state==1||S.state==2))pollT=setTimeout(poll,1500)}
 function drawSolve(){
- $("ver").textContent=(S?S.version:"")+" · "+CORES+" cores";
+ $("ver").textContent=(S?S.version:"")+", "+CORES+" cores";
  if(!S){$("solveMsg").textContent="The solver program is not answering. Is the black window still open?";return}
  const st=S.state;$("stopBtn").style.display=st==2?"":"none";$("viewBtn").style.display=st==2||st==3?"":"none";$("moreBtn").style.display=st==3?"":"none";$("solveNote").style.display=st==2?"":"none";
  if(st==0){$("solveTitle").textContent="Solve";$("solveMsg").textContent="Nothing is running. Set up a game on the Setup tab and press Solve.";$("prog").style.width="0";$("stats").innerHTML="";return}
  if(st==4){$("solveMsg").textContent=S.error||"Something went wrong.";return}
- if(st==1){$("solveTitle").textContent="Getting ready";$("solveMsg").textContent="Building the hand strength tables. This happens once, the first time you solve, and takes a minute or two.";$("prog").style.width=(100*S.prep).toFixed(0)+"%";$("stats").innerHTML="";return}
+ if(st==1){$("solveTitle").textContent="Getting ready";$("solveMsg").textContent="Building the hand strength tables. This happens once, the first time you solve a game with flops, and takes a minute or two.";$("prog").style.width=(100*S.prep).toFixed(0)+"%";$("stats").innerHTML="";return}
  $("solveTitle").textContent=S.name;const lim=S.maxSeconds>0,done=st==3;let pct=lim?(S.elapsed-S.started)/Math.max(1,S.maxSeconds-S.started):0;if(done)pct=1;
  $("solveMsg").textContent=done?"Stopped and saved after "+dur(S.elapsed)+".":lim?"Running. "+dur(S.maxSeconds-S.elapsed)+" left.":"Running until you stop it.";
  $("prog").style.width=(lim||done?Math.min(100,100*pct):100).toFixed(1)+"%";$("prog").style.opacity=lim||done?1:.35;
  const stat=(a,b,c)=>'<div class="stat"><span class="dim small">'+a+"</span><b>"+b+'</b><span class="dim small">'+(c||"")+"</span></div>";
  $("stats").innerHTML=stat("Time solving",dur(S.elapsed))+stat("Hands dealt",(+S.deals).toLocaleString(),S.rate>0?Math.round(S.rate).toLocaleString()+" a second":"")+stat("Memory used",Math.round(S.memMB).toLocaleString()+" MB",S.memFull?"Limit reached: new postflop spots are no longer stored":"")
-  +stat("Left to gain",S.gain.toFixed(2)+" bb/100","What one seat could still win by changing single decisions. Lower is better; it falls the longer it runs.");
- if(document.querySelector("#res.on")&&st==2&&node&&Date.now()-lastNode>8000)openNode(node.id)}
+  +stat("Left to gain",isIcm()?S.gain.toFixed(3)+"% of prizes / 100 hands":S.gain.toFixed(2)+" bb/100","What one seat could still win by changing single decisions. Lower is better; it falls the longer it runs.");
+ if(document.querySelector("#res.on")&&st==2&&node&&Date.now()-lastNode>8000){openNode(node.id);loadOv()}}
 $("stopBtn").onclick=async()=>{if(Q&&!Q.paused){Q.paused=true;saveQ()}$("solveMsg").textContent="Stopping and saving...";await fetch("/stop",{method:"POST"});poll()};
 $("viewBtn").onclick=()=>show("res");
 $("moreBtn").onclick=async()=>{const m=prompt("Keep solving for how many minutes? (0 = until you stop it)","60");if(m===null)return;const r=await fetch("/resume?secs="+Math.max(0,Math.round(parseFloat(m)*60)||0)+"&threads="+ST.threads,{method:"POST"});if(!r.ok)alert(await r.text());poll()};
 
 // ---------------------------------------------------------------- results
-let node=null,lastNode=0,mode=0,selCls=-1;
-const COL=t=>t==0?"var(--fold)":t==1||t==2?"var(--call)":t==3?"var(--r1)":"var(--r2)";
-function actColors(acts){let nr=0;return acts.map(a=>{if(a.t==3){nr++;return nr==1?"var(--r1)":"var(--r2)"}if(a.t==4)return nr?"var(--r3)":"var(--r2)";return COL(a.t)})}
-function clsAt(i,j){const a=12-i,b=12-j;return i==j?a*13+a:i<j?a*13+b:a*13+b}
+let node=null,lastNode=0,mode=0,selCls=-1,OV=null,ovSeat=-1;
+// fold blue, call or check green, raises from amber (smallest) to red (biggest), all-in crimson
+function actColors(acts){const nr=acts.filter(a=>a.t==3).length,ramp=nr==1?["var(--r2)"]:nr==2?["var(--r1)","var(--r3)"]:["var(--r1)","var(--r2)","var(--r3)"];let k=0;return acts.map(a=>a.t==0?"var(--fold)":a.t==1||a.t==2?"var(--call)":a.t==3?ramp[Math.min(k++,ramp.length-1)]:"var(--jam)")}
+function clsAt(i,j){const a=12-i,b=12-j;return a*13+b}
 function clsName(i,j){const a=RANKS[12-i],b=RANKS[12-j];return i==j?a+a:i<j?a+b+"s":b+a+"o"}
+const evTxt=(e,dp)=>e===null||e===undefined?"":(e>=0?"+":"")+e.toFixed(dp);
 async function openNode(id){let d;try{d=await(await fetch("/node?id="+id)).json()}catch(e){return}lastNode=Date.now();
- if(d.error){$("resEmpty").style.display="";$("resBody").style.display="none";return}node=d;$("resEmpty").style.display="none";$("resBody").style.display="";drawNode()}
-function drawNode(){const d=node,last={};d.path.forEach(p=>last[p.seat]=p);
- $("seats").innerHTML=d.seats.map((s,i)=>'<div class="seat'+(d.type==0&&d.seat==i?" act":"")+(s.state=="fold"?" out":"")+'"><div class="p">'+s.pos+'</div><div class="a">'+(last[i]?esc(last[i].label):d.type==0&&d.seat==i?"to act":"&nbsp;")+'</div><div class="small dim">'+(s.bet>0?"in "+ +s.bet.toFixed(2)+" · ":"")+ +s.stack.toFixed(1)+" left</div></div>").join("");
- $("crumbs").innerHTML='<button class="crumb" data-id="0">Start</button>'+d.path.map((p,i)=>'<span class="dim">›</span><button class="crumb" data-id="'+(i+1<d.path.length?d.path[i+1].id:d.id)+'" title="Go to the spot after this action">'+p.pos+" "+esc(p.label)+"</button>").join("")+(d.path.length?'<span class="dim">›</span><button class="crumb" data-id="'+d.path[d.path.length-1].id+'">◂ Back</button>':"");
- if(d.type!=0){$("acts").innerHTML="";$("gridBox").style.display="none";$("term").style.display="";$("sum").innerHTML="";$("sumTitle").textContent="";$("hand").textContent="";$("handTitle").textContent="";
-  $("term").innerHTML=d.type==1?"<b>"+d.alive[0]+" wins the pot</b> ("+d.pot.toFixed(2)+" bb). Everyone else folded.":d.type==2?"<b>Flop:</b> "+d.alive.join(", ")+" see a flop with "+d.pot.toFixed(2)+" bb in the pot. The solver plays out the rest of the hand with a simplified model to value this spot; it shows preflop ranges only.":"<b>All-in:</b> "+d.alive.join(", ")+" with "+d.pot.toFixed(2)+" bb in the pot. The board is dealt out.";return}
+ if(d.error){$("resEmpty").style.display="";$("resBody").style.display="none";return}node=d;$("resEmpty").style.display="none";$("resBody").style.display="";drawNode();markOv()}
+function drawFelt(){const d=node,n=d.seats.length,last={};d.path.forEach(p=>last[p.seat]=p);const pz=S&&S.prize;$("resFelt").classList.toggle("many",n>6);
+ $("resFelt").innerHTML='<div class="oval"></div><div class="mid"><span class="small">Pot</span><b>'+ +d.pot.toFixed(2)+" bb</b></div>"+d.seats.map((s,i)=>{const[x,y]=seatXY(i,n,40,47),act=d.type==0&&d.seat==i;
+  return'<div class="st'+(act?" turn":"")+(s.state=="fold"?" out":"")+'" style="left:'+x.toFixed(1)+"%;top:"+y.toFixed(1)+'%"><div class="p">'+s.pos+(s.pos=="BTN"?'<span class="d">D</span>':"")+'</div><div class="a">'+(last[i]?esc(last[i].label):act?"to act":"&nbsp;")+'</div><div class="k">'+ +s.stack.toFixed(1)+" bb"+(pz?'<br><span title="Share of the prize pool before the hand">'+pz[i].toFixed(1)+"%</span>":"")+"</div></div>"
+   +(s.bet>0?'<span class="bet" style="left:'+(50+(x-50)*0.5).toFixed(1)+"%;top:"+(50+(y-50)*0.4).toFixed(1)+'%">'+ +s.bet.toFixed(2)+"</span>":"")}).join("")}
+function drawNode(){const d=node;drawFelt();
+ $("crumbs").innerHTML='<button class="crumb" data-id="0">Start</button>'+d.path.map((p,i)=>'<span class="dim">›</span><button class="crumb" data-id="'+(i+1<d.path.length?d.path[i+1].id:d.id)+'" title="Go to the spot after this action">'+p.pos+" "+esc(p.label)+"</button>").join("")+(d.path.length?'<button class="crumb" style="margin-left:auto" data-id="'+d.path[d.path.length-1].id+'">Back one step</button>':"");
+ if(d.type!=0){$("acts").innerHTML="";$("gridBox").style.display="none";$("term").style.display="";$("sum").innerHTML="";$("sumTitle").textContent="Hand over";$("hand").textContent="";$("handTitle").textContent="";
+  $("term").innerHTML=d.type==1?"<b>"+d.alive[0]+" wins the pot</b> ("+d.pot.toFixed(2)+" bb). Everyone else folded.":d.type==2?"<b>Flop:</b> "+d.alive.join(", ")+" see a flop with "+d.pot.toFixed(2)+" bb in the pot. The solver plays out the rest of the hand with a simplified model to value this spot; it shows preflop ranges only.":"<b>Showdown:</b> "+d.alive.join(", ")+" with "+d.pot.toFixed(2)+" bb in the pot. The board is dealt out with no more betting.";return}
  $("term").style.display="none";$("gridBox").style.display="";const cols=actColors(d.actions),nA=d.actions.length;
- $("acts").innerHTML=d.actions.map((a,i)=>'<button class="act" style="background:'+cols[i]+'" data-id="'+a.child+'">'+esc(a.label)+"<small>"+(100*a.freq).toFixed(1)+"% · "+a.combos.toFixed(0)+" combos</small></button>").join("");
- chips("modes",["Strategy","EV"],mode,i=>{mode=i});$("modes").onclick=e=>{const b=e.target.closest(".chip");if(b){mode=+b.dataset.i;drawNode()}};
- // order across a cell: raises first, then call, then fold
+ $("acts").innerHTML=d.actions.map((a,i)=>'<button class="act" style="background:'+cols[i]+'" data-id="'+a.child+'"><b>'+esc(a.label)+"</b><small>"+(100*a.freq).toFixed(1)+"%, "+a.combos.toFixed(0)+" combos</small></button>").join("");
+ $("modes").innerHTML=["Strategy","Strategy + EV"].map((t,i)=>'<button class="chip'+(i==mode?" on":"")+'" data-i="'+i+'">'+t+"</button>").join("");
+ // order across a cell: biggest raise first, then call, then fold
  const order=d.actions.map((a,i)=>i).sort((x,y)=>d.actions[y].t-d.actions[x].t||y-x);let h="";
  for(let i=0;i<13;i++)for(let j=0;j<13;j++){const c=clsAt(i,j),r=d.reach[c];let x=0;const stops=[];
   for(const a of order){const f=d.strat[c*nA+a];if(f<=0.0005)continue;stops.push(cols[a]+" "+(100*x).toFixed(1)+"% "+(100*(x+f)).toFixed(1)+"%");x+=f}
-  let v="";if(mode==1){let best=null;for(let a=0;a<nA;a++){const e=d.ev[c*nA+a];if(e!==null&&(best===null||e>best))best=e}v=best===null?"":(best>=0?"+":"")+best.toFixed(2)}
-  h+='<div class="cell'+(c==selCls?" sel":"")+'" data-c="'+c+'" data-n="'+clsName(i,j)+'"><div class="fill" style="height:'+(100*Math.min(1,r)).toFixed(1)+"%;background:linear-gradient(to right,"+(stops.length?stops.join(","):"#2e2e2e,#2e2e2e")+')"></div><span class="nm">'+clsName(i,j)+'</span><span class="v">'+v+"</span></div>"}
+  let v="";if(mode==1){let best=null;for(let a=0;a<nA;a++){const e=d.ev[c*nA+a];if(e!==null&&(best===null||e>best))best=e}v=evTxt(best,2)}
+  h+='<div class="cell'+(c==selCls?" sel":"")+'" data-c="'+c+'" data-n="'+clsName(i,j)+'"><div class="fill" style="height:'+(100*Math.min(1,r)).toFixed(1)+"%;background:linear-gradient(to right,"+(stops.length?stops.join(","):"#202c45,#202c45")+')"></div><span class="nm">'+clsName(i,j)+'</span><span class="v">'+v+"</span></div>"}
  $("grid").innerHTML=h;
- $("legend").innerHTML=d.actions.map((a,i)=>"<span><i style=\"background:"+cols[i]+'"></i>'+esc(a.label)+"</span>").join("")+'<span class="dim">Bar height = how much of the hand is still in '+d.pos+"'s range</span>";
- $("sumTitle").textContent=d.pos+" to act · "+d.rangePct.toFixed(1)+"% of "+d.pos+"'s hands still in range · pot "+d.pot.toFixed(2)+" bb";
- $("sum").innerHTML="<tr><th>Action</th><th>Share</th><th>Combos</th><th></th></tr>"+d.actions.map((a,i)=>'<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+cols[i]+';margin-right:6px"></i>'+esc(a.label)+"</td><td>"+(100*a.freq).toFixed(1)+"%</td><td>"+a.combos.toFixed(1)+'</td><td><button class="crumb" data-copy="'+i+'" title="Copy this range as text for the postflop solver, Pio or GTO+">Copy range</button></td></tr>').join("");
+ $("legend").innerHTML=d.actions.map((a,i)=>'<span><i class="sw" style="background:'+cols[i]+'"></i>'+esc(a.label)+"</span>").join("")+'<span class="dim">Bar height shows how much of the hand is still in '+d.pos+"'s range</span>";
+ $("sumTitle").textContent=d.pos+" to act with "+d.rangePct.toFixed(1)+"% of hands";
+ $("sum").innerHTML="<tr><th>Action</th><th>Share</th><th>Combos</th><th></th></tr>"+d.actions.map((a,i)=>'<tr><td><i class="sw" style="background:'+cols[i]+'"></i>'+esc(a.label)+"</td><td>"+(100*a.freq).toFixed(1)+"%</td><td>"+a.combos.toFixed(1)+'</td><td><button class="crumb" data-copy="'+i+'" title="Copy this range as text for the postflop solver, Pio or GTO+">Copy</button></td></tr>').join("");
  $("resFoot").textContent=S&&S.state==2?"Still solving: these numbers keep improving and refresh by themselves.":"";drawHand()}
+$("modes").onclick=e=>{const b=e.target.closest(".chip");if(b){mode=+b.dataset.i;drawNode()}};
 function drawHand(){const d=node;if(!d||d.type!=0||selCls<0){$("handTitle").textContent="Hand";$("hand").innerHTML='<span class="dim">Point at a hand to see its numbers.</span>';return}
- const nA=d.actions.length,cols=actColors(d.actions),el=document.querySelector('.cell[data-c="'+selCls+'"]');$("handTitle").textContent=(el?el.dataset.n:"Hand")+" · "+(100*d.reach[selCls]).toFixed(0)+"% still in range";
- $("hand").innerHTML="<table><tr><th>Action</th><th>How often</th><th>EV (bb)</th></tr>"+d.actions.map((a,i)=>{const e=d.ev[selCls*nA+i];return'<tr><td><i style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+cols[i]+';margin-right:6px"></i>'+esc(a.label)+"</td><td>"+(100*d.strat[selCls*nA+i]).toFixed(1)+"%</td><td>"+(e===null?"":(e>=0?"+":"")+e.toFixed(2))+"</td></tr>"}).join("")+'</table><div class="small dim" style="margin-top:6px">EV counts from the start of the hand, so a blind that folds shows its lost blind.</div>'}
+ const nA=d.actions.length,cols=actColors(d.actions),el=document.querySelector('.cell[data-c="'+selCls+'"]'),dp=isIcm()?3:2,fi=d.actions.findIndex(a=>a.t==0),ef=fi>=0?d.ev[selCls*nA+fi]:null;
+ $("handTitle").textContent=(el?el.dataset.n:"Hand")+", "+(100*d.reach[selCls]).toFixed(0)+"% still in range";
+ $("hand").innerHTML="<table><tr><th>Action</th><th>How often</th><th>"+(isIcm()?"EV (% of prizes)":"EV (bb)")+"</th>"+(fi>=0?"<th>Against folding</th>":"")+"</tr>"+d.actions.map((a,i)=>{const e=d.ev[selCls*nA+i];return'<tr><td><i class="sw" style="background:'+cols[i]+'"></i>'+esc(a.label)+"</td><td>"+(100*d.strat[selCls*nA+i]).toFixed(1)+"%</td><td>"+evTxt(e,dp)+"</td>"+(fi>=0?"<td>"+(i==fi||e===null||ef===null?"":evTxt(e-ef,dp))+"</td>":"")+"</tr>"}).join("")
+  +'</table><div class="small dim" style="margin-top:6px">'+(isIcm()?"EV is how much this seat's share of the prize pool changes over the hand, in percent of the whole prize pool. +1.000 is one percent of the prize pool gained.":"EV counts from the start of the hand, so a blind that folds shows its lost blind.")+"</div>"}
 $("grid").addEventListener("mouseover",e=>{const c=e.target.closest(".cell");if(c&&+c.dataset.c!=selCls){document.querySelectorAll(".cell.sel").forEach(x=>x.classList.remove("sel"));selCls=+c.dataset.c;c.classList.add("sel");drawHand()}});
 $("grid").addEventListener("click",e=>{const c=e.target.closest(".cell");if(c){document.querySelectorAll(".cell.sel").forEach(x=>x.classList.remove("sel"));selCls=+c.dataset.c;c.classList.add("sel");drawHand()}});
 $("acts").onclick=e=>{const b=e.target.closest(".act");if(b)openNode(+b.dataset.id)};
 // the range that takes one action, as text: AA,AKs:0.53,... (weight = share of the hand that gets here and takes it)
 function rangeText(a){const d=node,nA=d.actions.length,out=[];for(let i=0;i<13;i++)for(let j=0;j<13;j++){const c=clsAt(i,j),w=d.reach[c]*d.strat[c*nA+a];if(w>=0.005)out.push(clsName(i,j)+(w>=0.995?"":":"+w.toFixed(2)))}return out.join(",")}
-$("sum").onclick=async e=>{const b=e.target.closest("[data-copy]");if(!b||!node)return;const t=rangeText(+b.dataset.copy);try{await navigator.clipboard.writeText(t)}catch(x){const ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}b.textContent="Copied";setTimeout(()=>{b.textContent="Copy range"},1200)};
+$("sum").onclick=async e=>{const b=e.target.closest("[data-copy]");if(!b||!node)return;const t=rangeText(+b.dataset.copy);try{await navigator.clipboard.writeText(t)}catch(x){const ta=document.createElement("textarea");ta.value=t;document.body.appendChild(ta);ta.select();document.execCommand("copy");ta.remove()}b.textContent="Copied";setTimeout(()=>{b.textContent="Copy"},1200)};
 $("crumbs").onclick=e=>{const b=e.target.closest(".crumb");if(b)openNode(+b.dataset.id)};
+// every spot that comes up, most frequent first
+async function loadOv(){try{OV=await(await fetch("/overview")).json()}catch(e){OV=null}drawOv()}
+function drawOv(){if(!OV||!OV.length){$("ovList").textContent="Nothing yet.";return}const names=[...new Set(OV.map(r=>r.seat))].sort((a,b)=>a-b).map(s=>[s,OV.find(r=>r.seat==s).pos]);
+ $("ovSeat").innerHTML='<option value="-1">All seats</option>'+names.map(x=>'<option value="'+x[0]+'"'+(x[0]==ovSeat?" selected":"")+">"+x[1]+"</option>").join("");
+ const rows=OV.filter(r=>ovSeat<0||r.seat==ovSeat).slice(0,150);
+ $("ovList").innerHTML=rows.map(r=>{const cols=actColors(r.acts),did=r.line.filter(x=>x.t!=0).map(x=>x.pos+" "+x.label.toLowerCase()),what=!r.line.length?"first to act":did.length?"after "+did.join(" › "):"folded to",tip=r.acts.map(a=>a.label+" "+(100*a.f).toFixed(1)+"%").join(", ");
+  return'<button class="ov" data-id="'+r.id+'" title="'+esc(tip)+'"><div class="l"><span><b>'+r.pos+"</b> "+esc(what)+'</span><span class="dim">'+(r.cu>=0.0995?(100*r.cu).toFixed(0):(100*r.cu).toFixed(1))+'% of hands</span></div><div class="b">'+r.acts.map((a,i)=>'<i style="width:'+(100*a.f).toFixed(1)+"%;background:"+cols[i]+'"></i>').join("")+"</div></button>"}).join("");markOv()}
+function markOv(){document.querySelectorAll(".ov").forEach(b=>b.classList.toggle("on",node&&+b.dataset.id==node.id))}
+$("ovSeat").onchange=e=>{ovSeat=+e.target.value;drawOv()};
+$("ovList").onclick=e=>{const b=e.target.closest(".ov");if(b)openNode(+b.dataset.id)};
 
 // ---------------------------------------------------------------- charts: one chart at a time, picked by seat and situation
 // chartsApp draws itself from a plain data object, so the same function runs inside the app and inside a saved file.
@@ -372,9 +478,9 @@ async function showCharts(force){const box=$("chartsBox");await poll();if(!S||!(
 // ---------------------------------------------------------------- saved solves
 async function drawLib(){let l=[];try{l=await(await fetch("/list")).json()}catch(e){}
  if(!l.length){$("libList").innerHTML='<span class="dim">None yet. Every solve is saved here when it stops.</span>';return}
- $("libList").innerHTML=l.map(x=>'<div class="lib"><div class="grow"><b>'+esc(x.name)+'</b><div class="small dim">'+x.players+" players · "+x.stack+" bb · solved for "+dur(x.secs)+" · "+(+x.deals).toLocaleString()+' hands</div></div><button class="btn" data-open="'+esc(x.file)+'">Open</button><button class="btn" data-del="'+esc(x.file)+'">Delete</button></div>').join("")}
+ $("libList").innerHTML=l.map(x=>'<div class="lib"><div class="grow"><b>'+esc(x.name)+'</b><div class="small dim">'+x.players+" players"+(x.config&&x.config.icm?", prizes "+x.config.icm.payouts.join(" / "):"")+", solved for "+dur(x.secs)+", "+(+x.deals).toLocaleString()+' hands</div></div><button class="btn" data-open="'+esc(x.file)+'">Open</button><button class="btn" data-del="'+esc(x.file)+'">Delete</button></div>').join("")}
 $("libList").onclick=async e=>{const o=e.target.closest("[data-open]"),d=e.target.closest("[data-del]");
- if(o){if(S&&S.state==2&&!confirm("A solve is running. Stop it and open this one?"))return;o.textContent="Opening...";const r=await fetch("/load?file="+encodeURIComponent(o.dataset.open),{method:"POST"});if(!r.ok){alert(await r.text());drawLib();return}node=null;await poll();show("res")}
+ if(o){if(S&&S.state==2&&!confirm("A solve is running. Stop it and open this one?"))return;o.textContent="Opening...";const r=await fetch("/load?file="+encodeURIComponent(o.dataset.open),{method:"POST"});if(!r.ok){alert(await r.text());drawLib();return}node=null;OV=null;await poll();show("res")}
  if(d&&confirm("Delete this saved solve?")){await fetch("/delete?file="+encodeURIComponent(d.dataset.del),{method:"POST"});drawLib();poll()}};
 drawSetup();poll().then(()=>{if(S&&(S.state==1||S.state==2))show("solve")});
 </script></body></html>
