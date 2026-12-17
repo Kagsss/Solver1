@@ -126,6 +126,8 @@ th{color:var(--dim);font-weight:500;font-size:12.5px}
     <div class="field"><label>First place first. Money or percentages.</label><input type="text" id="prizes" placeholder="50, 30, 20" autocomplete="off"></div>
     <div class="chips gap" id="prizeQuick"></div>
     <div class="row gap"><div class="field"><label>Satellite: seats to be won (fills equal prizes)</label><input type="number" id="satSeats" min="0" max="9" step="1" placeholder="0"></div></div>
+    <label class="chk gap"><input type="checkbox" id="fgs"> Look one hand ahead (Future Game): count the blinds each seat is about to post</label>
+    <div class="small gap" id="fgsNote"></div>
     <div class="small gap" id="icmNote"></div>
     <div class="small dim gap">Every hand is valued by prize money instead of chips. The seats at this table count as every player left, so use it for a final table, a sit and go, or the last table of a satellite. Leave prizes empty to solve for chips.</div>
    </div>
@@ -229,8 +231,8 @@ const $=id=>document.getElementById(id), esc=s=>String(s).replace(/[&<>"]/g,c=>(
 const CORES=NATIVE?NATIVE.cores:4, MEM=NATIVE?NATIVE.memMB:8000;
 const RANKS="23456789TJQKA";
 const DEF={mode:"cash",preset:"cash6",players:6,stack:100,stacks:[],sb:0.5,bb:1,straddle:false,anteType:0,ante:1,rakePct:5,rakeCap:0.6,nfnd:true,limp:1,callers:0,maxCallers:9,pushFold:false,
- opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,sbOpen:3,bbIso:3.5,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],prizes:"",satSeats:0,koType:0,koHeads:"",koShare:50,koEnv:"",koLive:true,post:2,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
-const CASH={opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,prizes:"",satSeats:0,koType:0,callers:0,squid:0,squidUsd:0};
+ opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,sbOpen:3,bbIso:3.5,threeBetBvB:3,fourBetIP:2.2,fourBetOOP:2.5,fourBetCold:2.35,squid:0,squidHave:[],squidType:0,squidTotal:5,squidCap:0,squidFirst:1,squidRising:false,squidJam:true,squidChop:false,squidUsd:0,bbUsd:0,squidSet:[],prizes:"",fgs:false,satSeats:0,koType:0,koHeads:"",koShare:50,koEnv:"",koLive:true,post:2,runFor:3600,threads:CORES,memLimit:Math.round(MEM*0.6/100)*100,name:""};
+const CASH={opens:"2.5",tbIP:"3.4",tbOOP:"4.4",jamOpen:0,jamRe:0,prizes:"",fgs:false,satSeats:0,koType:0,callers:0,squid:0,squidUsd:0};
 const TOUR={satSeats:0,koType:0,opens:"2, 2.5",tbIP:"2.5",tbOOP:"3",jamOpen:20,jamRe:40,anteType:2,ante:1,straddle:false,limp:1,pushFold:false,squid:0,callers:0,maxCallers:2};
 const PRESETS={cash:[["cash6","6-max",{players:6,stack:100,anteType:0,straddle:false,limp:1,pushFold:false,maxCallers:9}],
  ["ante6","6-max with ante",{players:6,stack:100,anteType:2,ante:1,straddle:false,limp:2,pushFold:false,maxCallers:3}],
@@ -275,7 +277,7 @@ function squidGame(hv){const g={value:ST.squid,have:hv||squidHave()};if(ST.squid
 function squidLive(g,n){if(!(g.value>0))return false;const sum=g.have.reduce((a,b)=>a+b,0);if(g.total===undefined)return g.have.filter(x=>!x).length>=2;const cap=g.cap>0?g.cap:g.total;return sum<Math.min(g.total,n*cap)&&g.have.some(x=>x<cap)}
 function squidLabel(hv){const nm=seatNames(ST.players),who=nm.map((p,i)=>hv[i]>0?p+(hv[i]>1?" x"+hv[i]:""):"").filter(x=>x);return(ST.squidType==1?" progressive squid ":" squid ")+ST.squid+(who.length?", "+who.join(" ")+" have":", start")}
 function autoName(hv){const st=stackList(),same=st.every(x=>x==st[0]),stx=same?st[0]+"bb":st.join("-");
- if(tour()){const pl=prizeList();return(ST.pushFold?"Push-fold ":"")+ST.players+" left "+stx+(pl&&pl.length?(ST.satSeats>0&&ST.satSeats==pl.length?" satellite "+pl.length+" seats":" pays "+pl.join("-")):" chips")+(koOn()?[""," KO"," PKO"," mystery bounty"][ST.koType]:"")}
+ if(tour()){const pl=prizeList();return(ST.pushFold?"Push-fold ":"")+ST.players+" left "+stx+(pl&&pl.length?(ST.satSeats>0&&ST.satSeats==pl.length?" satellite "+pl.length+" seats":" pays "+pl.join("-")):" chips")+(koOn()?[""," KO"," PKO"," mystery bounty"][ST.koType]:"")+(icmOn()&&ST.fgs?" one hand ahead":"")}
  const p=PRESETS.cash.find(x=>x[0]==ST.preset);let s=(p?p[1]:ST.players+"-max")+" "+stx;if(ST.anteType)s+=" ante "+ST.ante;if(ST.squid>0)s+=squidLabel(hv||squidHave());if(ST.straddle)s+=" straddle";return s}
 function config(hv){const n=ST.players;let mask=511;if(ST.callers==1&&n>=3)mask=(1<<(n-3))|(1<<(n-2));const d=POSTS[ST.post]||POSTS[2],dd=ST.post==0?POSTS[1]:d,T=tour();
  const c={name:hv?(ST.name?ST.name+" · ":"")+autoName(hv):ST.name||autoName(),players:n,stack:ST.stack,sb:ST.sb,bb:ST.bb,straddle:!T&&ST.straddle&&n>=3?1:0,anteType:ST.anteType,ante:ST.anteType?ST.ante:0,rakePct:T?0:ST.rakePct,rakeCap:ST.rakeCap,noFlopNoDrop:ST.nfnd?1:0,
@@ -285,7 +287,7 @@ function config(hv){const n=ST.players;let mask=511;if(ST.callers==1&&n>=3)mask=
  if(op.length){c.openSize=op[0];if(T||op.length>1)c.openSizes=op}
  if(ti.length)c.threeBetIP=ti[0];if(to.length)c.threeBetOOP=to[0];if(T||ti.length>1||to.length>1){if(ti.length)c.threeBetIPs=ti;if(to.length)c.threeBetOOPs=to}
  if(!T&&ST.squid>0){const g=squidGame(hv);if(squidLive(g,n)){c.squidGame=g;if(ST.squidJam)c.jamBelow=100000}}
- if(icmOn())c.icm={payouts:prizeList().slice(0,n)};if(koOn())c.bounty=bounty();
+ if(icmOn())c.icm={payouts:prizeList().slice(0,n)};if(koOn())c.bounty=bounty();if(icmOn()&&ST.fgs)c.fgs=1;
  const st=stackList();if(st.some(x=>x!=ST.stack))c.stacks=st;return c}
 // every pattern of holders with the chosen numbers of players still without a squid (plain game only), start of the round first
 function squidSetList(){const n=ST.players,out=[];for(let m=n;m>=2;m--){if(!ST.squidSet.includes(m))continue;for(let mask=0;mask<(1<<n);mask++){let h=0;const hv=[];for(let i=0;i<n;i++){hv.push(mask>>i&1);h+=mask>>i&1}if(n-h==m)out.push(hv)}}return out}
@@ -308,7 +310,7 @@ function drawSetup(){const T=tour(),n=ST.players,nm=seatNames(n);
  chips("anteType",ANTES,ST.anteType,i=>{ST.anteType=i});
  chips("prizeQuick",PRIZEQ.map(p=>p[0]),PRIZEQ.findIndex(p=>p[1]==ST.prizes),i=>{ST.prizes=PRIZEQ[i][1];ST.satSeats=0});
  chips("koType",KOTYPES,ST.koType,i=>{ST.koType=i});
- {const pl=prizeList();if(!(pl&&ST.satSeats==pl.length&&pl.every(x=>x==pl[0])))ST.satSeats=0;$("satSeats").value=ST.satSeats||"";$("koLive").checked=ST.koLive!==false;$("koPanel").style.display=T?"":"none";
+ {const pl=prizeList();if(!(pl&&ST.satSeats==pl.length&&pl.every(x=>x==pl[0])))ST.satSeats=0;$("satSeats").value=ST.satSeats||"";$("fgs").checked=!!ST.fgs;$("koLive").checked=ST.koLive!==false;$("koPanel").style.display=T?"":"none";
   $("koHeadBox").style.display=ST.koType==1||ST.koType==2?"":"none";$("koShareF").style.display=ST.koType==2?"":"none";$("koEnvBox").style.display=ST.koType==3?"":"none";$("koHelp").style.display=ST.koType?"":"none"}
  {const nm=seatNames(ST.players),prog=ST.squidType==1,hv=squidHave();
   chips("squidType",["Vanilla","Progressive"],ST.squidType,i=>{if(ST.squidType!=i){ST.squidType=i;ST.squidHave=[];ST.squidSet=[]}});chips("squidRising",["The same for every squid","More for each extra squid"],ST.squidRising?1:0,i=>{ST.squidRising=i==1});
@@ -339,7 +341,7 @@ function notes(){koNotes();const T=tour(),pl=prizeList();$("name").placeholder=a
  const bad=["opens","tbIP","tbOOP"].filter(k=>nums(ST[k])===null||!(nums(ST[k])||[]).some(x=>x>1));
  $("sizeNote").innerHTML=bad.length&&!ST.pushFold?'<span style="color:var(--bad)">Type raise sizes as numbers above 1 with commas between them, for example 2, 2.5.</span>':""}
 function readSetup(){for(const k of NUMS){const v=parseFloat($(k).value);if(isFinite(v))ST[k]=v}for(const k of TEXTS)ST[k]=$(k).value.trim();const m=parseFloat($("memLimit").value);if(isFinite(m))ST.memLimit=m;
- ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.koLive=$("koLive").checked;{const k=Math.max(0,Math.min(9,Math.round(parseFloat($("satSeats").value)||0)));if(k>0&&k!=ST.satSeats){ST.prizes=Array(k).fill(1).join(", ");$("prizes").value=ST.prizes}if(k!=ST.satSeats){ST.satSeats=k;markChips("prizeQuick",PRIZEQ.findIndex(p=>p[1]==ST.prizes))}}ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
+ ST.straddle=$("straddle").checked;ST.nfnd=$("nfnd").checked;ST.pushFold=$("pushFold").checked;ST.fgs=$("fgs").checked;ST.koLive=$("koLive").checked;{const k=Math.max(0,Math.min(9,Math.round(parseFloat($("satSeats").value)||0)));if(k>0&&k!=ST.satSeats){ST.prizes=Array(k).fill(1).join(", ");$("prizes").value=ST.prizes}if(k!=ST.satSeats){ST.satSeats=k;markChips("prizeQuick",PRIZEQ.findIndex(p=>p[1]==ST.prizes))}}ST.name=$("name").value.trim();ST.squidJam=$("squidJam").checked;ST.squidChop=$("squidChop").checked;ST.squidTotal=Math.max(1,Math.min(60,Math.round(ST.squidTotal)||1));ST.squidCap=Math.max(0,Math.round(ST.squidCap)||0);ST.squidFirst=Math.max(1,Math.round(ST.squidFirst)||1);
  if(ST.squidType==1)document.querySelectorAll("#squidCounts input").forEach(i=>{const v=parseFloat(i.value);ST.squidHave[+i.dataset.sq]=isFinite(v)&&v>0?Math.round(v):0});
  ST.threads=Math.max(1,Math.round(ST.threads));ST.maxCallers=Math.max(0,Math.round(ST.maxCallers));
  document.querySelectorAll("#setFelt input").forEach(i=>{const v=parseFloat(i.value);ST.stacks[+i.dataset.seat]=isFinite(v)&&v>0?v:0})}
@@ -359,6 +361,9 @@ function estimate(){clearTimeout(estTimer);estTimer=setTimeout(async()=>{try{con
  const fix='Fewer raise sizes, a lower "Most callers of one raise" (under More), or "Button and blinds" makes it smaller.';
  document.querySelectorAll("[data-sh]").forEach(el=>{el.textContent=r.icm&&icmOn()?r.icm[+el.dataset.sh].toFixed(1)+"%":""});
  if(r.icm&&icmOn()){const pl=prizeList().slice(0,ST.players);$("icmNote").innerHTML="<b>"+pl.length+(pl.length==1?" place":" places")+" paid, "+ST.players+" players left.</b> The percentage on each seat is the share of the "+(koOn()?"prize and bounty money":"prize pool")+" its stack is worth now."}
+ {const fn=$("fgsNote"),on=icmOn()&&ST.fgs;if(!on)fn.textContent=ST.fgs&&tour()?"Needs prizes.":"";else if(r.fgsNote)fn.innerHTML='<span style="color:var(--gold)">'+esc(r.fgsNote)+"</span>";
+  else if(r.fgsTables){const secs=r.fgsTables*0.27*Math.pow(ST.players,2.15)/Math.max(1,ST.threads),t=secs<90?"about a minute":secs<5400?"roughly "+Math.round(secs/60)+" minutes":"roughly "+(secs/3600).toFixed(1)+" hours";fn.innerHTML="<b>"+r.fgsTables.toLocaleString()+" future tables</b> are solved before the main solve starts: one for every way this hand can end. On "+ST.threads+(ST.threads==1?" core":" cores")+" that takes "+t+"."}
+  else fn.textContent=""}
  if(r.tooBig)$("est").innerHTML='<span style="color:var(--bad)">This tree is too big to solve. '+fix+"</span>";
  else if(!estOK)$("est").innerHTML='<span style="color:var(--bad)">This tree needs about '+Math.round(r.preMB).toLocaleString()+" MB before it starts, more than the memory limit allows. "+fix+"</span>";
  else{const big=r.decisions>150000;$("est").innerHTML=r.decisions.toLocaleString()+" preflop decisions"+(r.flops?", "+r.flops.toLocaleString()+" ways to reach a flop.":".")+(big?' <span style="color:var(--gold)">A tree this big needs a long run. '+fix+"</span>":"")}}catch(e){$("est").textContent=""}},250)}
@@ -393,8 +398,9 @@ function drawSolve(){
  if(st==0){$("solveTitle").textContent="Solve";$("solveMsg").textContent="Nothing is running. Set up a game on the Setup tab and press Solve.";$("prog").style.width="0";$("stats").innerHTML="";return}
  if(st==4){$("solveMsg").textContent=S.error||"Something went wrong.";return}
  if(st==1){$("solveTitle").textContent="Getting ready";$("solveMsg").textContent="Building the hand strength tables. This happens once, the first time you solve a game with flops, and takes a minute or two.";$("prog").style.width=(100*S.prep).toFixed(0)+"%";$("stats").innerHTML="";return}
+ if(st==2&&S.fgsTables>0&&!S.fgsReady&&!S.fgsNote){$("solveTitle").textContent=S.name;$("solveMsg").textContent="Looking one hand ahead: "+S.fgsDone.toLocaleString()+" of "+S.fgsTables.toLocaleString()+" future tables solved. The main solve starts after that.";$("prog").style.width=(100*S.fgsDone/S.fgsTables).toFixed(1)+"%";$("prog").style.opacity=1;$("stats").innerHTML="";return}
  $("solveTitle").textContent=S.name;const lim=S.maxSeconds>0,done=st==3;let pct=lim?(S.elapsed-S.started)/Math.max(1,S.maxSeconds-S.started):0;if(done)pct=1;
- $("solveMsg").textContent=done?"Stopped and saved after "+dur(S.elapsed)+".":lim?"Running. "+dur(S.maxSeconds-S.elapsed)+" left.":"Running until you stop it.";
+ $("solveMsg").textContent=done?"Stopped and saved after "+dur(S.elapsed)+".":lim?"Running. "+dur(S.maxSeconds-S.elapsed)+" left.":"Running until you stop it.";if(S.fgsNote)$("solveMsg").textContent+=" "+S.fgsNote;else if(S.fgsReady&&!done)$("solveMsg").textContent+=" Looking one hand ahead ("+S.fgsTables.toLocaleString()+" future tables).";
  $("prog").style.width=(lim||done?Math.min(100,100*pct):100).toFixed(1)+"%";$("prog").style.opacity=lim||done?1:.35;
  const stat=(a,b,c)=>'<div class="stat"><span class="dim small">'+a+"</span><b>"+b+'</b><span class="dim small">'+(c||"")+"</span></div>";
  $("stats").innerHTML=stat("Time solving",dur(S.elapsed))+stat("Hands dealt",(+S.deals).toLocaleString(),S.rate>0?Math.round(S.rate).toLocaleString()+" a second":"")+stat("Memory used",Math.round(S.memMB).toLocaleString()+" MB",S.memFull?"Limit reached: new postflop spots are no longer stored":"")

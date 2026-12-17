@@ -1,10 +1,29 @@
-PREFLOP SOLVER - desktop app (v1.4)
+PREFLOP SOLVER - desktop app (v1.5)
 ===================================
 
 A preflop solver for 2 to 9 players with antes, straddles, uneven stacks,
 side pots and rake. It works out opening, calling, 3-bet, 4-bet and all-in
 ranges for every seat, and shows them as 13x13 charts with the EV of each
 action.
+
+New in v1.5: look one hand ahead (Future Game)
+----------------------------------------------
+- Under Tournament, Prizes: tick "Look one hand ahead". Plain prize values (ICM) treat the chips a hand leaves
+  as if the tournament stopped there. With the box ticked the next hand is played first: the blinds move on one
+  seat and are posted again, every seat plays push-or-fold at its equilibrium, and only then are the chips turned
+  into prize money. A seat about to post the big blind is worth less than its chips say, so it shoves wider now.
+- How it runs: every way this hand can end is one "future table". Each is solved once before the main solve
+  starts (200,000 hands to solve it and 200,000 to value it). The Solve tab counts them off.
+- It needs a tree that ends before the flop: "Push or fold only", or "No betting, check it down". With flop
+  betting the box is ignored and the Setup tab says so.
+- Time: 3 players push or fold is 21 future tables, about a minute on 2 cores. 6 players is about 1,200 tables
+  and 9 players about 1,500; the Setup tab shows the count and a rough time for your core count before you start.
+  Trees with more than 8,000 endings are refused.
+- It looks one hand ahead, not more. The future hand is always push-or-fold and is valued with plain prizes.
+  A seat that goes out moves the big blind on to the next seat still in.
+- Works with satellites and bounties. EV is still counted from the plain prize value of the starting stacks.
+- With the box off, everything is as in v1.4.
+The top of the page should say "v1.5". source\TEST_RESULTS.txt section 14 has the checks.
 
 New in v1.4: satellites and bounties
 ------------------------------------
@@ -25,7 +44,7 @@ New in v1.4: satellites and bounties
 - Games without bounties are valued exactly as in v1.3 (cash games give the same files byte for byte; tournament
   solves differ from run to run by a fraction of a percent, as they did before).
 - Bounty solves run about 30% slower than the same table without bounties.
-The top of the page should say "v1.4". source\TEST_RESULTS.txt section 13 has the checks.
+source\TEST_RESULTS.txt section 13 has the checks.
 
 New in v1.3: tournaments (ICM), squid games, charts
 --------------------------------------------------

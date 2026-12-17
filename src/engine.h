@@ -326,6 +326,9 @@ struct Config {
     // koCash: the part of a head paid out to whoever busts it (1 = plain knockout or mystery bounty, 0.5 = progressive:
     // the rest moves onto the winner's own head). koPool: all bounty money still to be won, at this table or later.
     bool ko = false; float koHead[MAXN]; float koCash = 1; float koPool = 0;
+    // looking one hand ahead (FGS): 1 = the chips a hand leaves are valued after one more hand is played, button moved on.
+    // fgsDeals: hands dealt to solve, and again to value, each future table.
+    int fgs = 0; double fgsDeals = 200000;
     // several raise sizes offered at once (empty = the single sizes above). Opens are x the big blind for every seat that
     // raises first in; 3-bets are x the raise, by position after the flop. All-in is offered too up to jamBelow.
     vector<float> openSizes, tbIPs, tbOOPs;
@@ -390,6 +393,7 @@ static Config configFromJson(const JV& j) {
         else { float h = (float)bo->num("head", 0); vector<float> hs = bo->arr("heads", {}); for (int i = 0; i < c.N; i++) { c.koHead[i] = i < (int)hs.size() ? max(0.f, hs[i]) : max(0.f, h); pool += c.koHead[i]; }
             c.koCash = t == "pko" ? (float)min(1.0, max(0.0, bo->num("cashShare", 0.5))) : 1; }
         pool = max(pool, bo->num("pool", 0)); if (pool > 0) { c.ko = true; c.koPool = (float)pool; } }
+    if (c.icm) { c.fgs = j.num("fgs", 0) != 0 ? 1 : 0; c.fgsDeals = max(1000.0, min(5e7, j.num("fgsDeals", 200000))); }
     c.threads = max(1, (int)j.num("threads", 1)); c.maxSeconds = j.num("maxSeconds", 0); c.maxIters = j.num("maxIters", 0); c.memLimitMB = j.num("memLimitMB", 4000); c.flushEvery = max(1, (int)j.num("flushEvery", 32)); c.seed = (u64)j.num("seed", 1);
     return c;
 }
@@ -755,16 +759,26 @@ struct Solver {
     double icmStart[MAXN]; double icmScale = 0;   // prize share of every seat before the hand; 100 / prize pool
     void icmPrepare() { if (!cfg.icm) return; icmScale = 100.0 / tourneyStart(cfg, icmStart); }
     // rk: hand strength of every seat still in (higher wins). The answer for a set of final stacks is kept, because the same ones come up again and again.
+    // How a hand ended: every seat's chips, the bounty money each seat was paid, and a key that names this ending.
+    struct EndState { double end[MAXN], cash[MAXN], paid; u64 key; };
+    void endOf(const float* contrib, u32 alive, float dead, const float* ante, const int* rk, bool flopSeen, EndState& e) const {
+        u64 key = 1469598103934665603ull; e.paid = 0;
+        for (int j = 0; j < N; j++) { e.end[j] = (double)cfg.stack[j] - contrib[j] - ante[j] + settleFor(cfg, j, contrib, alive, dead, rk, flopSeen, nullptr); if (e.end[j] < 0) e.end[j] = 0; key = (key ^ (u64)llround(e.end[j] * 2000.0)) * 1099511628211ull; }
+        if (cfg.ko) { e.paid = koCashOut(cfg, contrib, alive, rk, e.end, e.cash); if (e.paid > 0) for (int j = 0; j < N; j++) key = (key ^ (u64)llround(e.cash[j] * 4000.0)) * 1099511628211ull; }
+        e.key = key;
+    }
+    // prize money (and bounty money) every seat expects from that ending, valued where the hand stops
+    void endMoney(const EndState& e, double* eq) const {
+        icmAfterHand(cfg, e.end, eq);
+        if (cfg.ko) { koFuture(cfg, e.end, cfg.koPool - e.paid, eq); if (e.paid > 0) for (int j = 0; j < N; j++) eq[j] += e.cash[j]; }
+    }
     float icmValue(Ctx& cx, int me, const float* contrib, u32 alive, float dead, const float* ante, const int* rk, bool flopSeen) const {
-        double end[MAXN]; u64 key = 1469598103934665603ull;
-        for (int j = 0; j < N; j++) { end[j] = (double)cfg.stack[j] - contrib[j] - ante[j] + settleFor(cfg, j, contrib, alive, dead, rk, flopSeen, nullptr); if (end[j] < 0) end[j] = 0; key = (key ^ (u64)llround(end[j] * 2000.0)) * 1099511628211ull; }
-        double cash[MAXN], paid = 0;
-        if (cfg.ko) { paid = koCashOut(cfg, contrib, alive, rk, end, cash); if (paid > 0) for (int j = 0; j < N; j++) key = (key ^ (u64)llround(cash[j] * 4000.0)) * 1099511628211ull; }
-        auto it = cx.icmSeen.find(key); if (it != cx.icmSeen.end()) return it->second[me];
-        double eq[MAXN]; icmAfterHand(cfg, end, eq);
-        if (cfg.ko) { koFuture(cfg, end, cfg.koPool - paid, eq); if (paid > 0) for (int j = 0; j < N; j++) eq[j] += cash[j]; }
-        array<float, MAXN> v; for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0;
-        if (cx.icmSeen.size() > 300000) cx.icmSeen.clear(); cx.icmSeen.emplace(key, v); return v[me];
+        EndState e; endOf(contrib, alive, dead, ante, rk, flopSeen, e);
+        auto it = cx.icmSeen.find(e.key); if (it != cx.icmSeen.end()) return it->second[me];
+        array<float, MAXN> v; bool have = false;
+        if (fgsReady) { auto f = fgsTab.find(e.key); if (f != fgsTab.end()) { v = f->second; have = true; } else fgsMiss.fetch_add(1, memory_order_relaxed); }
+        if (!have) { double eq[MAXN]; endMoney(e, eq); for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0; }
+        if (cx.icmSeen.size() > 300000) cx.icmSeen.clear(); cx.icmSeen.emplace(e.key, v); return v[me];
     }
     // everyone but seat w has folded
     float foldWinValue(Ctx& cx, int me, int w, const float* contrib, float dead, const float* ante, bool flopSeen) const {
@@ -986,8 +1000,87 @@ struct Solver {
     }
     void avgPass(float w) { float one[NC]; for (int c = 0; c < NC; c++) one[c] = 1; for (int p = 0; p < N; p++) avgRec(0, p, one, w); avgWeight += w; }
 
+    // ---------------------------------------------------------------- looking one hand ahead (FGS)
+    // Plain ICM turns the chips a hand leaves behind into prize money as if the tournament stopped there. With cfg.fgs
+    // the next hand is played first: the blinds move on one seat and are posted again, everyone plays push-or-fold at
+    // its equilibrium, and only then are the chips turned into money. Every way this hand can end is one future table;
+    // each is solved once, before the main solve starts. Only for trees that end before the flop (push or fold, or no
+    // betting after the flop), because only those have a list of endings that can be written down.
+    unordered_map<u64, array<float, MAXN>> fgsTab; bool fgsReady = false; int fgsStates = 0; atomic<int> fgsDone{0}; mutable atomic<u64> fgsMiss{0}; string fgsNote;
+    static const int FGS_MAX_STATES = 8000;
+    // one worker, no timer: n deals of the usual solve
+    void solveInline(u64 n) {
+        unique_ptr<Ctx> cx(new Ctx); cx->rng.seed(cfg.seed * 7919 + 17); cx->ar.buf.resize((size_t)1 << 18); unique_ptr<Deal> d(new Deal); u64 every = avgEvery(), last = 0;
+        for (u64 it = 0; it < n; it++) { iteration(*cx, *d, (float)((double)(it + 1) / 1000.0), false); if (it + 1 - last >= every) { avgPass((float)((double)(it + 1) / 1000.0)); last = it + 1; } }
+        iters = n; if (last < n) avgPass((float)((double)n / 1000.0));
+    }
+    // what the hand is worth to every seat when all of them play the solved strategy: n dealt hands, played once each
+    void rootFlow(u64 n, double* flow) {
+        unique_ptr<Ctx> cx(new Ctx); cx->rng.seed(cfg.seed * 104729 + 5); unique_ptr<Deal> dp(new Deal); Deal& d = *dp; for (int j = 0; j < N; j++) flow[j] = 0;
+        for (u64 it = 0; it < n; it++) {
+            int deck[52]; for (int i = 0; i < 52; i++) deck[i] = i; int need = 5 + 2 * N; for (int i = 0; i < need; i++) { int j = i + (int)cx->rng.below(52 - i); swap(deck[i], deck[j]); }
+            for (int p = 0; p < N; p++) { d.hole[p][0] = deck[5 + 2 * p]; d.hole[p][1] = deck[6 + 2 * p]; d.hidx[p] = HIDX[d.hole[p][0]][d.hole[p][1]]; }
+            int id = 0;
+            while (g.nodes[id].type == T_DECIDE) { const PreNode& nd = g.nodes[id]; int nA = nd.nA, c = HCLS[d.hidx[nd.player]]; const double* A = &avg[off[nd.di] + c * nA]; float sg[MAXA]; double s = 0; for (int a = 0; a < nA; a++) s += A[a];
+                if (s > 0) for (int a = 0; a < nA; a++) sg[a] = (float)(A[a] / s); else regretMatch(&reg[off[nd.di] + c * nA], nA, sg);
+                float u = cx->rng.unit(); int a = 0; for (; a < nA - 1; a++) { u -= sg[a]; if (u < 0) break; } id = nd.child[a]; }
+            const PreNode& nd = g.nodes[id]; const PState& s = nd.st; u32 alive = (u32)(((1 << N) - 1) & ~s.folded);
+            if (nd.type == T_FOLDWIN) { int w = __builtin_ctz(alive); for (int me = 0; me < N; me++) flow[me] += foldWinValue(*cx, me, w, s.bet, s.dead, s.ante, false); continue; }
+            u32 r[MAXN]; int rk[MAXN]; for (int j = 0; j < N; j++) { rk[j] = -1; if (alive >> j & 1) { int h[7] = {deck[0], deck[1], deck[2], deck[3], deck[4], d.hole[j][0], d.hole[j][1]}; r[j] = evalCards(h, 7); } }
+            for (int j = 0; j < N; j++) if (alive >> j & 1) { int below = 0; for (int i = 0; i < N; i++) if ((alive >> i & 1) && r[i] < r[j]) below++; rk[j] = 2 * below + 1; }
+            for (int me = 0; me < N; me++) flow[me] += icmValue(*cx, me, s.bet, alive, s.dead, s.ante, rk, true);
+        }
+        for (int j = 0; j < N; j++) flow[j] /= (double)n;
+    }
+    // one ending -> what it is worth to every seat of this table, counted from the start of the hand like every other value
+    void fgsOne(const EndState& e, array<float, MAXN>& v) const {
+        double eq[MAXN]; endMoney(e, eq);
+        // the seats still in, in next hand's order. The big blind moves on one seat: it goes to the first seat still in
+        // counting from this hand's first seat, and that seat is the last one of the new table.
+        int live[MAXN], nl = 0, b = -1; for (int j = 0; j < N && b < 0; j++) if (e.end[j] > 1e-4) b = j;
+        if (b >= 0) for (int k = 1; k <= N; k++) { int j = (b + k) % N; if (e.end[j] > 1e-4) live[nl++] = j; }
+        if (nl >= 2) {
+            unique_ptr<Solver> sub(new Solver); Config& c = sub->cfg; c = cfg; c.N = nl; for (int i = 0; i < nl; i++) c.stack[i] = (float)e.end[live[i]];
+            if ((int)c.payouts.size() > nl) c.payouts.resize(nl);   // the places below were taken by the seats that went out
+            c.fgs = 0; c.pushFold = true; c.checkDown = false; c.straddle = false; c.hasBonus = false; c.threads = 1; c.maxSeconds = 0; c.seed = (e.key % 1000003ull) + 1;
+            if (c.ko) { for (int i = 0; i < nl; i++) c.koHead[i] = cfg.koHead[live[i]]; c.koPool = (float)(cfg.koPool - e.paid); if (c.koPool <= 1e-6f) c.ko = false; }
+            sub->log = [](const string&) {};
+            if (sub->prepare(1, nullptr)) { u64 n = (u64)cfg.fgsDeals; double flow[MAXN]; sub->solveInline(n); sub->rootFlow(n, flow); for (int i = 0; i < nl; i++) eq[live[i]] += flow[i] / sub->icmScale; }
+        }
+        for (int j = 0; j < MAXN; j++) v[j] = j < N ? (float)((eq[j] - icmStart[j]) * icmScale) : 0;
+    }
+    // every ending of this hand, once each. False (with fgsNote set) when this tree cannot be handled. Needs the tree and icmPrepare().
+    bool fgsList(vector<EndState>& st) {
+        st.clear(); fgsNote.clear();
+        if (g.nFlopTerm > 0) { fgsNote = "Looking a hand ahead needs a tree that ends before the flop: push or fold, or no betting after the flop. Solved with plain prize values."; return false; }
+        unordered_map<u64, EndState> seen; bool tooMany = false;
+        for (auto& n : g.nodes) { if (tooMany) break; const PState& s = n.st; u32 alive = (u32)(((1 << N) - 1) & ~s.folded); EndState e;
+            if (n.type == T_FOLDWIN) { int rk[MAXN] = {0}; endOf(s.bet, alive, s.dead, s.ante, rk, false, e); seen.emplace(e.key, e); }
+            else if (n.type == T_SHOW) {   // every way the hands can rank, ties included (from 7 hands up: no ties)
+                int seat[MAXN], k = 0; for (int j = 0; j < N; j++) if (alive >> j & 1) seat[k++] = j; int lv[MAXN] = {0}, rk[MAXN];
+                if (k <= 6) for (;;) { int used = 0; for (int i = 0; i < k; i++) used |= 1 << lv[i];
+                    if (!(used & (used + 1))) { for (int j = 0; j < N; j++) rk[j] = -1; for (int i = 0; i < k; i++) rk[seat[i]] = 2 * lv[i] + 1; endOf(s.bet, alive, s.dead, s.ante, rk, true, e); seen.emplace(e.key, e); }
+                    int i = 0; while (i < k && ++lv[i] == k) lv[i++] = 0; if (i == k) break; if ((int)seen.size() > FGS_MAX_STATES) { tooMany = true; break; } }
+                else { int pm[MAXN]; for (int i = 0; i < k; i++) pm[i] = i; do { for (int j = 0; j < N; j++) rk[j] = -1; for (int i = 0; i < k; i++) rk[seat[i]] = 2 * pm[i] + 1; endOf(s.bet, alive, s.dead, s.ante, rk, true, e); seen.emplace(e.key, e); if ((int)seen.size() > FGS_MAX_STATES) { tooMany = true; break; } } while (next_permutation(pm, pm + k)); }
+            } }
+        if (tooMany) { fgsNote = "Looking a hand ahead: this tree can end in more than " + to_string(FGS_MAX_STATES) + " different ways, too many to solve one by one. Allow fewer callers or fewer raise sizes. Solved with plain prize values."; return false; }
+        st.reserve(seen.size()); for (auto& kv : seen) st.push_back(kv.second); sort(st.begin(), st.end(), [](const EndState& a, const EndState& b) { return a.key < b.key; }); return true;
+    }
+    // list every ending and value each one
+    bool fgsBuild(int threads) {
+        fgsReady = false; fgsTab.clear(); fgsStates = 0; fgsDone = 0; fgsMiss = 0;
+        if (!cfg.icm || cfg.fgs <= 0) return true;
+        vector<EndState> st; if (!fgsList(st)) { log(fgsNote); return false; }
+        fgsStates = (int)st.size(); vector<array<float, MAXN>> out(st.size());
+        log("Looking one hand ahead: " + to_string(fgsStates) + " future tables to solve");
+        runParallel(max(1, threads), (int)st.size(), [&](int i) { if (stopFlag.load()) return; fgsOne(st[i], out[i]); fgsDone.fetch_add(1); });
+        if (stopFlag.load()) return false;
+        fgsTab.reserve(st.size() * 2); for (size_t i = 0; i < st.size(); i++) fgsTab.emplace(st[i].key, out[i]); fgsReady = true; return true;
+    }
+
     // ---------------------------------------------------------------- run
     void run(const function<void()>& tick) {
+        if (cfg.icm && cfg.fgs > 0 && !fgsReady && fgsNote.empty()) fgsBuild(cfg.threads);
         int T = cfg.threads; auto t0 = chrono::steady_clock::now(); double base = elapsed; u64 it0 = iters.load(); quit = false;
         vector<thread> th;
         for (int t = 0; t < T; t++) th.emplace_back([&, t] {

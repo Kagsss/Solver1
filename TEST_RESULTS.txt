@@ -237,3 +237,22 @@ weighted by how often each spot comes up: 1.1% of hands played differently
    largest difference in any spot: 20.1% of hands
    weighted by how often each spot comes up: 11.6% of hands played differently
    games without bounties: test/determinism.cpp writes the same ten files as v1.3, byte for byte
+
+14. Looking one hand ahead (test/fgs_check.cpp)
+   three players 15 / 8 / 12, big blind ante, prizes 50/30/20
+   check 1: value of the hand per seat, % of the prize pool: +0.7172 +0.2551 -0.9723
+            they add up to -0.00000; first seat +0.7172 against +0.7182 from the solver's own EV sums
+   check 2: 21 future tables; built in 51 s with 200,000 hands each and 218 s with 800,000 (2 cores)
+            the two tables differ by 0.0067% of the prize pool on average, 0.0221% at most
+            looking ahead moves a fold-out ending by up to 0.888% of the prize pool against plain prize values
+   the same table solved with plain prizes (first) and one hand ahead (second, 100,000 hands per future table)
+line     seat  reference                      solver                         hands differ
+(start)  0     F 47.7 A 52.3                  F 43.7 A 56.3                    4.0%
+A        1     F 85.4 C 14.6                  F 87.9 C 12.1                    2.6%
+F        1     F 29.9 A 70.1                  F 43.4 A 56.6                   13.5%
+AC       2     F 88.5 C 11.5                  F 90.2 C  9.8                    1.7%
+AF       2     F 84.2 C 15.8                  F 80.6 C 19.4                    3.6%
+FA       2     F 53.7 C 46.3                  F 59.4 C 40.6                    5.8%
+largest difference in any spot: 13.5% of hands
+weighted by how often each spot comes up: 5.4% of hands played differently
+   not checked against another program: there is no second implementation of this model here

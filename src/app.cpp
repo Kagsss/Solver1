@@ -24,7 +24,7 @@ typedef int sock_t;
 #include <ctime>
 #include "engine.h"
 extern const char* PAGE_HTML;
-#define APP_VERSION "v1.4"
+#define APP_VERSION "v1.5"
 
 // ---------------------------------------------------------------- files
 static string baseDir = ".";
@@ -140,7 +140,7 @@ static string statusJson() {
     if (state == ST_ERROR) o += ",\"error\":\"" + jesc(errMsg) + "\"";
     if (S && (state == ST_RUN || state == ST_READY)) { double mx = 0, rate, startElapsed; { lock_guard<mutex> lk(statMu); for (int p = 0; p < S->N; p++) mx = max(mx, gains[p]); rate = ::rate; startElapsed = ::startElapsed; }
         o += ",\"name\":\"" + jesc(curName) + "\",\"file\":\"" + jesc(curFile.substr(curFile.find_last_of("/\\") + 1)) + "\",\"deals\":" + num((double)S->iters.load(), 0) + ",\"elapsed\":" + num(S->elapsed, 1) + ",\"started\":" + num(startElapsed, 1) + ",\"maxSeconds\":" + num(S->cfg.maxSeconds, 0) + ",\"rate\":" + num(rate, 0)
-            + ",\"memMB\":" + num(S->postBytes.load() / 1048576.0 + S->reg.size() * 20.0 / 1048576.0, 1) + ",\"memFull\":" + (S->memFull.load() ? "true" : "false") + ",\"gain\":" + num(mx, 3) + ",\"players\":" + to_string(S->N) + ",\"decisions\":" + to_string(S->g.nDecide) + ",\"config\":" + curCfg;
+            + ",\"memMB\":" + num(S->postBytes.load() / 1048576.0 + S->reg.size() * 20.0 / 1048576.0, 1) + ",\"memFull\":" + (S->memFull.load() ? "true" : "false") + ",\"gain\":" + num(mx, 3) + ",\"fgsTables\":" + to_string(S->fgsStates) + ",\"fgsDone\":" + to_string(S->fgsDone.load()) + ",\"fgsReady\":" + (S->fgsReady ? "true" : "false") + ",\"fgsNote\":\"" + jesc(S->fgsNote) + "\",\"players\":" + to_string(S->N) + ",\"decisions\":" + to_string(S->g.nDecide) + ",\"config\":" + curCfg;
         if (S->cfg.icm) { o += ",\"prize\":["; for (int p = 0; p < S->N; p++) { o += p ? "," : ""; o += num(S->icmStart[p] * S->icmScale, 2); } o += "]"; } }
     return o + "}";
 }
@@ -149,7 +149,8 @@ static string estimateJson(const string& body) {
     size_t cells = 0; int np[MAXN + 1] = {0}; for (auto& n : g.nodes) { if (n.type == T_DECIDE) cells += (size_t)NC * n.nA; if (n.type == T_FLOP) np[__builtin_popcount((u32)(((1 << g.N) - 1) & ~n.st.folded))]++; }
     string o = "{\"tooBig\":" + string(g.tooBig ? "true" : "false") + ",\"decisions\":" + to_string(g.nDecide) + ",\"flops\":" + to_string(g.nFlopTerm) + ",\"preMB\":" + num(cells * 20.0 / 1048576.0 + g.nodes.size() * sizeof(PreNode) / 1048576.0, 1) + ",\"byPlayers\":[";
     for (int k = 2; k <= g.N; k++) { o += k > 2 ? "," : ""; o += to_string(np[k]); } o += "]";
-    if (g.cfg.icm) { double eq[MAXN], tot = tourneyStart(g.cfg, eq); o += ",\"icm\":["; for (int p = 0; p < g.N; p++) { o += p ? "," : ""; o += num(100 * eq[p] / tot, 2); } o += "]"; }
+    if (g.cfg.icm) { double eq[MAXN], tot = tourneyStart(g.cfg, eq); if (g.cfg.fgs && !g.tooBig && g.nDecide <= 100000) { unique_ptr<Solver> q(new Solver); q->cfg = g.cfg; q->N = g.cfg.N; q->g.buildTree(); q->icmPrepare(); vector<Solver::EndState> st; if (q->fgsList(st)) o += ",\"fgsTables\":" + to_string(st.size()); else o += ",\"fgsNote\":\"" + jesc(q->fgsNote) + "\""; }
+        o += ",\"icm\":["; for (int p = 0; p < g.N; p++) { o += p ? "," : ""; o += num(100 * eq[p] / tot, 2); } o += "]"; }
     return o + "}";
 }
 static string listJson() {

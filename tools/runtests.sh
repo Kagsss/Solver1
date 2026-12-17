@@ -70,4 +70,9 @@ say "   three players 15 / 8 / 12, prizes 50/30/20, mystery bounty with envelope
 echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"bounty":{"type":"mystery","envelopes":[[5,6],[20,2],[100,1]],"live":1},"threads":2,"maxIters":12000000}' > y3.json; ./icmref y3.json 20 > y3_ref.jsonl; ./pre solve y3.json y3.sol > /dev/null 2>&1; ./pre dump y3.sol > y3.jsonl; python3 -I $ROOT/tools/refcompare.py y3_ref.jsonl y3.jsonl | tee -a $S
 say "   how much the knockout changes play: plain prizes against knockout 10 per head (both from the reference solver)"
 python3 -I $ROOT/tools/refcompare.py i3_ref.jsonl k3_ref.jsonl | tail -2 | sed 's/^/   /' | tee -a $S
+say "14. Looking one hand ahead (test/fgs_check.cpp)"
+$CXX $ROOT/test/fgs_check.cpp -o fgscheck || exit 1
+echo '{"players":3,"stacks":[15,8,12],"pushFold":1,"rakePct":0,"anteType":2,"ante":1,"icm":{"payouts":[50,30,20]},"threads":2}' > f3.json; ./fgscheck f3.json 2000000 | sed 's/^/   /' | tee -a $S
+say "   the same table solved with plain prizes (first) and one hand ahead (second): how much looking ahead changes play"
+sed 's/"threads"/"fgs":1,"maxIters":12000000,"threads"/' f3.json > f3f.json; ./pre solve f3f.json f3f.sol > /dev/null 2>&1; ./pre dump f3f.sol > f3f.jsonl; python3 -I $ROOT/tools/refcompare.py i3.jsonl f3f.jsonl | tee -a $S
 say "done"
