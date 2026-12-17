@@ -66,11 +66,17 @@ static atomic<bool> cancelReq{false};
 static void stopSolve() { cancelReq = true; if (S) S->stopFlag = true; joinRunner(); cancelReq = false; if (S) S->stopFlag = false; }
 static void runLoop() {
     rateIt = (double)S->iters.load(); rateT = S->elapsed; lastSave = S->elapsed; { lock_guard<mutex> lk(statMu); startElapsed = S->elapsed; } state = ST_RUN;
+#ifdef _WIN32
+    SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED); // a solve keeps the computer from going to sleep (the screen may still turn off)
+#endif
     S->run([&] {
         double it = (double)S->iters.load(), t = S->elapsed; if (t - rateT >= 3) { { lock_guard<mutex> lk(statMu); rate = (it - rateIt) / (t - rateT); } rateIt = it; rateT = t; setGains(); }
         if (t - lastSave >= 600) { lastSave = t; S->save(curFile, curCfg, true); }
     });
     setGains(); S->save(curFile, curCfg, true); state = ST_READY;
+#ifdef _WIN32
+    SetThreadExecutionState(ES_CONTINUOUS); // finished: sleep is allowed again
+#endif
 }
 static bool startNew(const string& body, string& err) {
     bool ok; JV j = parseJson(body, &ok); if (!ok || j.t != JV::OBJ) { err = "The setup could not be read."; return false; }

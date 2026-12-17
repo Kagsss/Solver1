@@ -230,6 +230,19 @@ situation (first in, facing a raise, facing a limp, you raised and face a
 3-bet, you limped and face a raise) and who the other player is. "Save these
 charts as a file" writes one page with every chart in it that opens anywhere,
 phone included.
+Situations also include "Facing a raise and a call" and "Facing two limps",
+where you pick both other players.
+
+While a solve is running the program asks Windows not to go to sleep (the
+screen may still turn off). Sleep is allowed again when the solve ends.
+
+Server batch (Linux): tools/squid_batch.py solves every state of a vanilla
+squid game, several solves side by side, and writes one chart browser page
+per squid size ("Squid 5 bb charts.html"): tap the seats that already have a
+squid, then pick seat and situation. Example, 6-max, three squid sizes:
+  python3 tools/squid_batch.py run --squid 3 5 10 --hands 200000000 --jobs 12 --threads 4 --out results
+Run the same command again to carry on a stopped batch. "pre charts file.sol"
+writes one solve's chart data.
 
 What it assumes: later pots in the round are valued as equally likely to go
 to any player who can still take a squid. See ACCURACY.txt, "Squid".

@@ -125,6 +125,26 @@ int main(int argc, char** argv) {
     if (cmd == "gain") { // how far a saved solve is from settled: estimated gain per 100 hands from switching single preflop decisions
         string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) { printf("cannot read %s\n", argv[2]); return 1; } Solver S; S.cfg = configFromJson(parseJson(cj)); S.cfg.memLimitMB = 0; S.prepare(1, nullptr); S.load(argv[2]);
         double g[MAXN]; S.deviationGain(g); double mx = 0; for (int p = 0; p < S.N; p++) mx = max(mx, g[p]); printf("%llu deals  gain %.3f bb/100 (largest seat)\n", (unsigned long long)it, mx); return 0; }
+    if (cmd == "charts") { // chart data for the chart browser, the same spots the app's Charts tab reads: pre charts file.sol > file.json
+        string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) { fprintf(stderr, "cannot read %s\n", argv[2]); return 1; } Solver S; JV jc = parseJson(cj); S.cfg = configFromJson(jc); S.cfg.memLimitMB = 0; S.prepare(1, nullptr); S.load(argv[2]);
+        Game& g = S.g; int N = g.N; double gn[MAXN]; S.deviationGain(gn); double mx = 0; for (int p = 0; p < N; p++) mx = max(mx, gn[p]);
+        auto label = [&](const PreNode& n, int a) -> string { char b[48]; int t = n.atype[a]; if (t == A_FOLD) return "Fold"; if (t == A_CHECK) return "Check"; if (t == A_CALL) { if (n.st.nRaises == 0) return "Limp"; snprintf(b, sizeof b, "Call %g", round(n.ato[a] * 100) / 100); return b; }
+            if (t == A_ALLIN) { snprintf(b, sizeof b, "All-in %g", round(n.ato[a] * 100) / 100); return b; } snprintf(b, sizeof b, "Raise %g", round(n.ato[a] * 100) / 100); return b; };
+        auto walk = [&](map<int, vector<int>> plan, int hero, string& said) -> int { int id = 0; for (int k = 0; k < 40; k++) { const PreNode& n = g.nodes[id]; if (n.type != T_DECIDE) return -1; int s = n.player; vector<int>& q = plan[s]; if (s == hero && q.empty()) return id;
+                int want = q.empty() ? A_FOLD : q.front(); if (!q.empty()) q.erase(q.begin()); int a = -1; for (int i = 0; i < n.nA; i++) if (n.atype[i] == want) { a = i; break; } if (a < 0 && want == A_FOLD) for (int i = 0; i < n.nA; i++) if (n.atype[i] == A_CHECK) { a = i; break; } if (a < 0) return -1;
+                int t = n.atype[a]; if (t != A_FOLD && t != A_CHECK) { char b[64]; if (t == A_CALL) snprintf(b, sizeof b, "%s", n.st.nRaises == 0 ? "limps" : "calls"); else if (t == A_ALLIN) snprintf(b, sizeof b, "is all-in"); else snprintf(b, sizeof b, "raises to %g", round(n.ato[a] * 100) / 100); said += (said.empty() ? "" : ", ") + g.names[s] + " " + b; }
+                id = n.child[a]; } return -1; };
+        string title = argc > 3 ? argv[3] : jc.str("name", argv[2]); string out = "{\"title\":\"" + title + "\",\"note\":\"" + to_string((unsigned long long)it) + " hands dealt \\u00b7 "; { char b[64]; snprintf(b, sizeof b, "%.2f bb/100 left to gain", mx); out += b; }
+        out += "\",\"seats\":["; for (int p = 0; p < N; p++) out += string(p ? "," : "") + "\"" + g.names[p] + "\""; out += "],\"spots\":{"; bool first = true; int count = 0;
+        auto add = [&](const string& key, map<int, vector<int>> plan, int hero) { string said; int id = walk(plan, hero, said); if (id < 0) return; const PreNode& n = g.nodes[id]; int nA = n.nA; if (nA < 2) return; vector<float> sg(NC * nA), reach(NC); S.avgStrategy(id, sg.data()); S.ownReach(id, hero, reach.data());
+            out += string(first ? "" : ",") + "\"" + key + "\":{\"line\":\"" + g.names[hero] + (said.empty() ? " first in" : " \\u00b7 " + said) + "\",\"acts\":["; first = false; count++;
+            for (int a = 0; a < nA; a++) out += string(a ? "," : "") + "{\"t\":" + to_string(n.atype[a]) + ",\"label\":\"" + label(n, a) + "\"}"; out += "],\"reach\":[";
+            for (int c = 0; c < NC; c++) out += string(c ? "," : "") + to_string((int)lround(100 * reach[c])); out += "],\"strat\":["; for (int i = 0; i < NC * nA; i++) out += string(i ? "," : "") + to_string((int)lround(100 * sg[i])); out += "]}"; };
+        for (int h = 0; h < N; h++) { if (h < N - 1) add("fi:" + to_string(h), {}, h);
+            for (int o = 0; o < N; o++) { string ho = to_string(h) + ":" + to_string(o);
+                if (o < h) { add("vo:" + ho, {{o, {A_RAISE}}}, h); add("vl:" + ho, {{o, {A_CALL}}}, h); for (int c = o + 1; c < h; c++) { add("vc:" + ho + ":" + to_string(c), {{o, {A_RAISE}}, {c, {A_CALL}}}, h); add("vm:" + ho + ":" + to_string(c), {{o, {A_CALL}}, {c, {A_CALL}}}, h); } }
+                if (o > h) { add("v3:" + ho, {{h, {A_RAISE}}, {o, {A_RAISE}}}, h); add("vr:" + ho, {{h, {A_CALL}}, {o, {A_RAISE}}}, h); } } }
+        out += "}}"; fputs(out.c_str(), stdout); fprintf(stderr, "%d spots\n", count); return 0; }
     if (cmd == "show" || cmd == "dump") { string cj; u64 it; double secs; if (!Solver::readHeader(argv[2], cj, it, secs)) { printf("cannot read %s\n", argv[2]); return 1; } Solver S; S.cfg = configFromJson(parseJson(cj)); S.cfg.memLimitMB = 0; S.prepare(1, nullptr); S.load(argv[2]);
         int depth = argc > 3 ? atoi(argv[3]) : 99; if (cmd == "show") { printf("%llu deals, %.0f s\n", (unsigned long long)it, secs); summary(S, depth); } else dump(S, stdout, depth); return 0; }
     return 1;
